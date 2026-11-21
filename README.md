@@ -13,7 +13,7 @@ for ad-hoc shell commands, and Python API for repeatable suites.
 ### As a CLI
 
 ```console
-$ bench run --runs 5 'sleep 0.01' 'sleep 0.02'
+$ uvx --from bench-framework bench run --runs 5 'sleep 0.01' 'sleep 0.02'
 run (elapsed)
   matrix     mean  ± σ       min    … max
   sleep 0.01 11.03 ± 0.36 ms (10.66 … 11.49) (5 runs)
