@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import shutil
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from bench._version import bench_version
 from bench.core.fingerprint.base import Fingerprint, Probe
 from bench.core.fingerprint.git import GitProbe
 
@@ -31,12 +31,7 @@ class BenchVersionProbe(Probe):
             self.git_probe = None
 
     def collect(self) -> Fingerprint | None:
-        try:
-            v = version("bench")
-        except PackageNotFoundError:
-            v = "<dev>"
-
-        out = Fingerprint({"bench version": v})
+        out = Fingerprint({"bench version": bench_version()})
 
         if self.git_probe is not None:
             git = self.git_probe.collect()

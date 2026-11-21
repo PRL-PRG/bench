@@ -7,9 +7,9 @@ import json
 import sys
 from collections.abc import Callable
 from dataclasses import field
-from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
+from bench._version import bench_version
 from bench.builder import Context, bench, bench_app, suite
 from bench.builder.app import bench_app_params_type, show_report
 from bench.console.theme import console, error_console
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--version",
         action="version",
-        version=f"%(prog)s {_pkg_version('bench-framework')}",
+        version=f"%(prog)s {bench_version()}",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
