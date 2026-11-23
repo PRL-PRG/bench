@@ -3,14 +3,9 @@ from __future__ import annotations
 import platform
 
 from bench.core.fingerprint.base import Fingerprint, Probe
-from bench.core.fingerprint.system.common import (
-    SystemEnvironment,
-    UnixSystemEnvironment,
-    base,
-    is_system_environment,
-)
-from bench.core.fingerprint.system.linux import LinuxSystemEnvironment, collect_linux
-from bench.core.fingerprint.system.macos import MacOSSystemEnvironment, collect_macos
+from bench.core.fingerprint.system.common import base, is_system_environment
+from bench.core.fingerprint.system.linux import collect_linux
+from bench.core.fingerprint.system.macos import collect_macos
 
 
 class SystemProbe(Probe):
@@ -20,22 +15,18 @@ class SystemProbe(Probe):
         super().__init__()
 
     def collect(self) -> Fingerprint | None:
-        base_env = base()
+        base_fp = base()
 
         system = platform.system()
         if system == "Linux":
-            return Fingerprint({**base_env, **collect_linux()})
+            return base_fp | collect_linux()
         elif system == "Darwin":
-            return Fingerprint({**base_env, **collect_macos()})
+            return base_fp | collect_macos()
         else:
-            return Fingerprint(base_env)
+            return base_fp
 
 
 __all__ = [
     "SystemProbe",
-    "SystemEnvironment",
-    "UnixSystemEnvironment",
     "is_system_environment",
-    "LinuxSystemEnvironment",
-    "MacOSSystemEnvironment",
 ]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import abc
 
-from bench.core.diagnostic import Diagnostic
 from bench.core.fingerprint import Fingerprint
 from bench.core.process import install_sigint_handler, interrupted
 from bench.model.benchmark import Benchmark
@@ -27,10 +26,9 @@ class Runner(abc.ABC):
         planned: list[Benchmark],
         reporter: Reporter = Reporter(),
         fingerprint: Fingerprint | None = None,
-        diagnostics: list[Diagnostic] = [],
     ) -> Report:
         reporter.start(planned)
-        report = Report(fingerprint=fingerprint, diagnostics=diagnostics)
+        report = Report(fingerprint=fingerprint)
 
         try:
             with install_sigint_handler():

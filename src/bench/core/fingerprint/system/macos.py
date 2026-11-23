@@ -5,7 +5,8 @@ import re
 import subprocess
 from collections.abc import Callable
 
-from bench.core.fingerprint.system.common import UnixSystemEnvironment
+from bench.core.fingerprint.base import Diagnostic, Fingerprint
+from bench.core.fingerprint.system.common import UnixSystemEnvironment, check_unix
 from bench.io import to_int
 
 
@@ -22,10 +23,11 @@ def _sysctl_run(cmd: list[str]) -> str | None:
 
 def collect_macos(
     run: Callable[[list[str]], str | None] = _sysctl_run,
-) -> MacOSSystemEnvironment:
+) -> Fingerprint:
     def sysctl(key: str) -> str | None:
         return run(["sysctl", "-n", key])
 
+    diagnostics = list[Diagnostic]()
     env = MacOSSystemEnvironment()
 
     cpu_model = sysctl("machdep.cpu.brand_string")
@@ -50,10 +52,21 @@ def collect_macos(
         env["on_battery"] = "Battery Power" in batt
 
     low_power_mode = _macos_low_power(run(["pmset", "-g"]))
+
     if low_power_mode is not None:
         env["low_power_mode"] = low_power_mode
+        if low_power_mode:
+            diagnostics.append(
+                Diagnostic(
+                    "high",
+                    "Low Power Mode is on; the CPU is throttled.",
+                    "sudo pmset -a lowpowermode 0",
+                )
+            )
 
-    return env
+    diagnostics.extend(check_unix(env))
+
+    return Fingerprint(env, diagnostics)
 
 
 def _macos_swap(text: str | None) -> bool | None:

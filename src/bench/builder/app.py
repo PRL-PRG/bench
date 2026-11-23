@@ -28,12 +28,11 @@ from bench.core.denoise import (
     Denoise,
     is_root,
 )
-from bench.core.diagnostic import (
-    print_diagnostics as do_print_diagnostics,
-)
-from bench.core.diagnostic import run_checks
 from bench.core.fingerprint import (
     Probe,
+)
+from bench.core.fingerprint.base import (
+    print_diagnostics as do_print_diagnostics,
 )
 from bench.core.stats import summarize
 from bench.error import BenchError, print_exception
@@ -262,12 +261,8 @@ class BenchAppBuilder(BuilderBase):
             fingerprint = (
                 self.probe(params).collect() if self.probe is not None else None
             )
-            diagnostics = []
-            if fingerprint is not None:
-                diagnostics = run_checks(fingerprint)
-
-                if print_diagnostics:
-                    do_print_diagnostics(diagnostics, "Machine checks")
+            if fingerprint is not None and print_diagnostics:
+                do_print_diagnostics(fingerprint.diagnostics, "Machine checks")
 
             # Setup report
             reporter = self.get_reporter(params, use_defaults=use_defaults)
@@ -303,7 +298,6 @@ class BenchAppBuilder(BuilderBase):
                 planned,
                 reporter or Reporter(),
                 fingerprint,
-                diagnostics,
             )
 
             if summary is not None:

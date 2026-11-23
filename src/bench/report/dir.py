@@ -97,7 +97,7 @@ class DirReporter(Reporter):
                 json.dumps(
                     {
                         "fingerprint": unstructure(report.fingerprint),
-                        "diagnostics": unstructure(report.diagnostics),
+                        "diagnostics": unstructure(list(report.fingerprint.diagnostics)),
                     },
                     indent=2,
                 )

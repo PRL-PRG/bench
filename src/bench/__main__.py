@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import field
 from pathlib import Path
+from typing import Literal
 
 from bench._version import bench_version
 from bench.builder import Context, bench, bench_app, suite
@@ -18,8 +19,8 @@ from bench.core.denoise import (
     Denoise,
     is_root,
 )
-from bench.core.diagnostic import Diagnostic, print_diagnostics, run_checks
 from bench.core.fingerprint import NoProbe, SystemProbe
+from bench.core.fingerprint.base import print_diagnostics
 from bench.core.metric import Time
 from bench.core.policy import FixedRuns, MaxDuration
 from bench.core.stats import merge_reports, summarize
@@ -389,7 +390,7 @@ class DoctorParams(Params):
         },
     )
 
-    fail_on: str = field(
+    fail_on: Literal["none", "high", "any"] = field(
         default="high",
         metadata={
             "choices": ("none", "high", "any"),
@@ -400,14 +401,6 @@ class DoctorParams(Params):
     )
 
 
-def _doctor_exit_code(diagnostics: list[Diagnostic], fail_on: str) -> int:
-    if fail_on == "none":
-        return 0
-    if fail_on == "any":
-        return 1 if diagnostics else 0
-    return 1 if any(d.severity == "high" for d in diagnostics) else 0
-
-
 def _cmd_doctor(ns: argparse.Namespace) -> int:
     params = build_params(ns, DoctorParams)
 
@@ -415,8 +408,21 @@ def _cmd_doctor(ns: argparse.Namespace) -> int:
     if fingerprint is None:
         console.print("No fingerprint information available.")
         return 0
-    diagnostics = run_checks(fingerprint)
-    exit_code = _doctor_exit_code(diagnostics, params.fail_on)
+    diagnostics = fingerprint.diagnostics
+
+    match params.fail_on:
+        case "any":
+            if diagnostics:
+                exit_code = 1
+            else:
+                exit_code = 0
+        case "high":
+            if any(d.severity == "high" for d in diagnostics):
+                exit_code = 1
+            else:
+                exit_code = 0
+        case "none":
+            exit_code = 0
 
     if params.json:
         json.dump(fingerprint.data, sys.stdout, indent=2)

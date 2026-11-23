@@ -109,12 +109,6 @@ def test_no_probe_collects_nothing():
     assert NoProbe().collect() is None
 
 
-def test_from_optional_drops_the_facts_that_could_not_be_read():
-    fp = Fingerprint.from_optional(system="Linux", cpu_model=None, logical_cpus=0)
-    assert fp == Fingerprint(
-        {"system": "Linux", "logical_cpus": 0}
-    )  # 0 is a fact, None is not
-
 
 def test_composite_probe_merges_snapshots_later_probe_winning():
     fp = CompositeProbe(

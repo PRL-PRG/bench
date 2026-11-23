@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 
 from cattrs import structure, unstructure
 
-from bench.core.diagnostic import Diagnostic
 from bench.core.fingerprint import Fingerprint
+from bench.core.fingerprint.base import Diagnostic
 from bench.model.benchmark import Variant, format_identifier
 from bench.model.invocation import Command
 
@@ -87,11 +87,10 @@ class Execution:
 @dataclass(slots=True)
 class Report:
     """All Executions from a benchmarking session, plus the machine fingerprint
-    and diagnostics."""
+    (which carries its diagnostics)."""
 
     executions: list[Execution] = field(default_factory=list[Execution])
     fingerprint: Fingerprint | None = None
-    diagnostics: list[Diagnostic] = field(default_factory=list[Diagnostic])
 
     @property
     def failures(self) -> list[Execution]:
@@ -194,6 +193,13 @@ def report_to_json(
     """Serialize a Report. `stdout`/`stderr`/`env` are dropped unless
     `include_output`."""
     raw = unstructure(report)
+    # cattrs unstructures `Fingerprint` as a plain Mapping, dropping its
+    # diagnostics, so they are written as a top-level sibling instead.
+    raw["diagnostics"] = (
+        unstructure(list(report.fingerprint.diagnostics))
+        if report.fingerprint is not None
+        else []
+    )
     if not include_output:
         for ex in raw.get("executions", []):
             for f in _OUTPUT_FIELDS:
@@ -210,4 +216,12 @@ def report_to_json(
 
 
 def report_from_json(text: str) -> Report:
-    return structure(json.loads(text), Report)
+    raw = json.loads(text)
+    diagnostics = raw.pop("diagnostics", [])
+    report = structure(raw, Report)
+    if report.fingerprint is not None:
+        report.fingerprint = dataclasses.replace(
+            report.fingerprint,
+            diagnostics=structure(diagnostics, list[Diagnostic]),
+        )
+    return report

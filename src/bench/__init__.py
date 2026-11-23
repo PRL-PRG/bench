@@ -42,12 +42,6 @@ from bench.core.denoise import (
     Denoise,
     is_root,
 )
-from bench.core.diagnostic import (
-    Diagnostic,
-    Severity,
-    print_diagnostics,
-    run_checks,
-)
 from bench.core.fingerprint import (
     BenchVersionProbe,
     CompositeProbe,
@@ -56,6 +50,11 @@ from bench.core.fingerprint import (
     NoProbe,
     Probe,
     SystemProbe,
+)
+from bench.core.fingerprint.base import (
+    Diagnostic,
+    Severity,
+    print_diagnostics,
 )
 from bench.core.hook import (
     Hook,
@@ -215,12 +214,10 @@ __all__ = [
     "DENOISE_DEFAULT_STATE_PATH",
     "Denoise",
     "is_root",
-    # bench.core.diagnostic
+    # bench.core.fingerprint
     "Severity",
     "Diagnostic",
-    "run_checks",
     "print_diagnostics",
-    # bench.core.fingerprint
     "Fingerprint",
     "Probe",
     "NoProbe",

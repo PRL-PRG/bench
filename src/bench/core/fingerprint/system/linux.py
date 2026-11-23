@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from bench.core.fingerprint.system.common import UnixSystemEnvironment
+from bench.core.fingerprint.base import Diagnostic, Fingerprint
+from bench.core.fingerprint.system.common import UnixSystemEnvironment, check_unix
 from bench.io import read_bracketed, read_int, read_text, to_int
 
 # Filesystem locations of the Linux tuning knobs, shared with `bench.core.denoise` so
@@ -27,33 +28,71 @@ class LinuxSystemEnvironment(UnixSystemEnvironment, total=False):
     perf_event_paranoid: int
 
 
-def collect_linux(root: Path = Path("/")) -> LinuxSystemEnvironment:
+def collect_linux(root: Path = Path("/")) -> Fingerprint:
     sys_cpu = root / CPU_DIR
     proc = root / "proc"
 
+    diagnostics = list[Diagnostic]()
     env = LinuxSystemEnvironment()
 
     cpu_model, physical_cpus = _parse_cpuinfo(read_text(proc / "cpuinfo"))
     if cpu_model is not None:
         env["cpu_model"] = cpu_model
+
     if physical_cpus is not None:
         env["physical_cpus"] = physical_cpus
 
     governors = _linux_govreners(sys_cpu)
+
     if governors:
         env["governors"] = governors
+        if any(g != "performance" for g in governors):
+            diagnostics.append(
+                Diagnostic(
+                    "high",
+                    f"CPU frequency scaling enabled (governor: {', '.join(governors)}); real-time measurements will be noisy.",
+                    "sudo cpupower frequency-set -g performance",
+                )
+            )
 
     turbo_enabled = _linux_turbo(sys_cpu)
     if turbo_enabled is not None:
         env["turbo_enabled"] = turbo_enabled
 
+        if turbo_enabled:
+            diagnostics.append(
+                Diagnostic(
+                    "warn",
+                    "Turbo boost enabled; frequency varies under load.",
+                    "echo 1 | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo (or echo 0 > .../cpufreq/boost)",
+                )
+            )
+
     aslr = read_int(proc / ASLR)
     if aslr is not None:
         env["aslr"] = aslr
 
+        if aslr != 0:
+            diagnostics.append(
+                Diagnostic(
+                    "warn",
+                    "ASLR enabled; layout-dependent noise is unreproducible.",
+                    "run under `setarch $(uname -m) -R <cmd>` or sudo sysctl -w kernel.randomize_va_space=0",
+                )
+            )
+
     transparent_hugepage = read_bracketed(root / THP_ENABLED)
     if transparent_hugepage is not None:
         env["transparent_hugepage"] = transparent_hugepage
+
+        if transparent_hugepage != "never":
+            diagnostics.append(
+                Diagnostic(
+                    "warn",
+                    f"Transparent huge pages are '{transparent_hugepage}'; background compaction adds latency spikes.",
+                    "echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled",
+                )
+            )
 
     smt_enabled = _linux_smt(sys_cpu)
     if smt_enabled is not None:
@@ -71,11 +110,23 @@ def collect_linux(root: Path = Path("/")) -> LinuxSystemEnvironment:
     if perf_event_paranoid is not None:
         env["perf_event_paranoid"] = perf_event_paranoid
 
+        if perf_event_paranoid > 2:
+            diagnostics.append(
+                Diagnostic(
+                    "warn",
+                    f"perf_event_paranoid is {perf_event_paranoid}; "
+                    "`perf record` cannot sample this user's processes.",
+                    "sudo sysctl -w kernel.perf_event_paranoid=1",
+                )
+            )
+
     on_battery = _on_battery(root / "sys/class/power_supply")
     if on_battery is not None:
         env["on_battery"] = on_battery
 
-    return env
+    diagnostics.extend(check_unix(env))
+
+    return Fingerprint(env, diagnostics)
 
 
 def _linux_govreners(sys_cpu: Path):
