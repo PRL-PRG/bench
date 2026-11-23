@@ -393,7 +393,6 @@ class DoctorParams(Params):
     fail_on: Literal["none", "high", "any"] = field(
         default="high",
         metadata={
-            "choices": ("none", "high", "any"),
             "help": "Which findings make the exit status non-zero: `high` only "
             "issues that invalidate a measurement outright, `any` also the "
             "warnings, `none` never.",

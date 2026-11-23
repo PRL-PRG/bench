@@ -257,6 +257,10 @@ def add_params(
                 kwargs.setdefault("action", "append")
             kwargs.setdefault("type", _coerce_type(elem))
             kwargs.setdefault("metavar", _metavar(elem))
+        elif typing.get_origin(bare_type) is typing.Literal:
+            values = typing.get_args(bare_type)
+            kwargs.setdefault("choices", values)
+            kwargs.setdefault("type", type(values[0]))
         else:
             kwargs.setdefault("type", _coerce_type(bare_type))
             kwargs.setdefault("metavar", _metavar(bare_type))
@@ -338,6 +342,10 @@ def _unwrap_optional(t: Any | str | None) -> tuple[Any, bool]:
 def _coerce_type(t: Any) -> Any | None:
     if t in (int, float, str):
         return t
+    # Generic aliases and special forms (`Literal`, `Annotated`, ...) are
+    # callable but are not converters.
+    if typing.get_origin(t) is not None:
+        return None
     # Fallback: treat as a callable already
     return t if callable(t) else None
 
