@@ -26,6 +26,7 @@ class BenchVersionProbe(Probe):
                 key="bench commit",
                 git_binary=git_binary,
                 allow_failure=True,
+                check_dirty=False,
             )
         else:
             self.git_probe = None

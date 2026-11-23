@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from bench.core.fingerprint.base import Fingerprint, Probe
+from bench.core.fingerprint.base import Diagnostic, Fingerprint, Probe
 from bench.core.process import execute
 from bench.error import BenchError
 
@@ -15,7 +15,7 @@ class GitProbe(Probe):
     uncommitted changes. `None` when `folder` is not a git repository and
     `allow_failure=True`."""
 
-    __slots__ = ("folder", "key", "git_binary", "allow_failure")
+    __slots__ = ("folder", "key", "git_binary", "allow_failure", "check_dirty")
 
     def __init__(
         self,
@@ -24,12 +24,14 @@ class GitProbe(Probe):
         key: str = "git commit",
         git_binary: str | Path | None = None,
         allow_failure: bool = False,
+        check_dirty: bool = True,
     ) -> None:
         super().__init__()
 
         self.folder = folder.resolve()
         self.key = key
         self.allow_failure = allow_failure
+        self.check_dirty = check_dirty
 
         if git_binary is None:
             git_binary = shutil.which("git")
@@ -39,6 +41,8 @@ class GitProbe(Probe):
         self.git_binary = str(git_binary)
 
     def collect(self) -> Fingerprint | None:
+        diagnostics = list[Diagnostic]()
+
         commit = self.run_git("rev-parse", "HEAD")
         if commit is None:
             if self.allow_failure:
@@ -50,8 +54,15 @@ class GitProbe(Probe):
         dirty = self.run_git("--no-optional-locks", "status", "--porcelain")
         if dirty:
             commit += " (dirty)"
+            if self.check_dirty:
+                diagnostics.append(
+                    Diagnostic(
+                        "warn",
+                        f"Git repository {str(self.folder)} is dirty",
+                    )
+                )
 
-        return Fingerprint({self.key: commit})
+        return Fingerprint({self.key: commit}, diagnostics)
 
     def run_git(self, *args: str) -> str | None:
         res = execute(
