@@ -109,7 +109,6 @@ def test_no_probe_collects_nothing():
     assert NoProbe().collect() is None
 
 
-
 def test_composite_probe_merges_snapshots_later_probe_winning():
     fp = CompositeProbe(
         _Canned(Fingerprint({"system": "Linux", "hostname": "a"})),

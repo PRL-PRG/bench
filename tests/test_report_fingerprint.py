@@ -3,8 +3,8 @@
 import json
 from pathlib import Path
 
-from bench.core.diagnostic import Diagnostic
 from bench.core.fingerprint import Fingerprint
+from bench.core.fingerprint.base import Diagnostic
 from bench.model.results import (
     Execution,
     Iteration,
@@ -31,32 +31,26 @@ def test_report_fingerprint_roundtrips():
             "system": "Linux",
             "governors": ["performance"],
             "load_avg": [0.1, 0.2, 0.3],
-        }
+        },
+        [Diagnostic("high", "m", "f")],
     )
-    rep = Report(
-        executions=[], fingerprint=fp, diagnostics=[Diagnostic("high", "m", "f")]
-    )
-    back = report_from_json(report_to_json(rep))
+    back = report_from_json(report_to_json(Report(executions=[], fingerprint=fp)))
     assert back.fingerprint == fp
-    assert back.diagnostics[0].severity == "high"
+    assert back.fingerprint is not None
+    assert back.fingerprint.diagnostics[0].severity == "high"
 
 
 def test_old_json_without_fingerprint_loads():
     back = report_from_json('{"executions": []}')
     assert back.fingerprint is None
-    assert back.diagnostics == []
 
 
 def test_json_reporter_embeds_fingerprint(tmp_path: Path):
-    fp: Fingerprint = Fingerprint({"system": "Linux", "cpu_model": "X"})
-    r = JsonReporter(tmp_path / "o.json")
-    r.finalize(
-        Report(
-            executions=[_run()],
-            fingerprint=fp,
-            diagnostics=[Diagnostic("warn", "m", "f")],
-        )
+    fp: Fingerprint = Fingerprint(
+        {"system": "Linux", "cpu_model": "X"}, [Diagnostic("warn", "m", "f")]
     )
+    r = JsonReporter(tmp_path / "o.json")
+    r.finalize(Report(executions=[_run()], fingerprint=fp))
     data = json.loads((tmp_path / "o.json").read_text())
     assert data["fingerprint"]["cpu_model"] == "X"
     assert data["diagnostics"][0]["message"] == "m"

@@ -12,6 +12,7 @@ import pytest
 import bench.__main__ as cli
 import bench.builder.app as app_module
 from bench import (
+    Diagnostic,
     Fingerprint,
     NoBenchmarksMatchedError,
     Probe,
@@ -224,11 +225,22 @@ _CLEAN_LINUX = {
 
 
 class _StaticProbe(Probe):
-    def __init__(self, facts: dict) -> None:
+    def __init__(
+        self, facts: dict, diagnostics: list[Diagnostic] | None = None
+    ) -> None:
         self.facts = facts
+        self.diagnostics = diagnostics or []
 
     def collect(self) -> Fingerprint:
-        return Fingerprint(self.facts)
+        return Fingerprint(self.facts, self.diagnostics)
+
+
+_GOVERNOR_FINDING = Diagnostic(
+    "high", "CPU frequency scaling enabled (governor: powersave)."
+)
+_ASLR_FINDING = Diagnostic(
+    "warn", "ASLR enabled; layout-dependent noise is unreproducible."
+)
 
 
 def test_doctor_prints_the_fingerprint():
@@ -253,7 +265,11 @@ def test_doctor_succeeds_on_a_quiet_machine(monkeypatch, capsys):
 
 def test_doctor_fails_on_a_high_severity_finding(monkeypatch, capsys):
     noisy = _CLEAN_LINUX | {"governors": ["powersave"], "aslr": 2}
-    monkeypatch.setattr(cli, "SystemProbe", lambda: _StaticProbe(noisy))
+    monkeypatch.setattr(
+        cli,
+        "SystemProbe",
+        lambda: _StaticProbe(noisy, [_GOVERNOR_FINDING, _ASLR_FINDING]),
+    )
     assert cli.main(["doctor"]) == 1
     out = capsys.readouterr().out
     assert "CPU frequency scaling enabled" in out
@@ -262,7 +278,9 @@ def test_doctor_fails_on_a_high_severity_finding(monkeypatch, capsys):
 
 def test_doctor_only_warns_on_a_low_severity_finding(monkeypatch):
     monkeypatch.setattr(
-        cli, "SystemProbe", lambda: _StaticProbe(_CLEAN_LINUX | {"aslr": 2})
+        cli,
+        "SystemProbe",
+        lambda: _StaticProbe(_CLEAN_LINUX | {"aslr": 2}, [_ASLR_FINDING]),
     )
     assert cli.main(["doctor"]) == 0
 
