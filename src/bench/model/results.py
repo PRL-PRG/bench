@@ -7,7 +7,7 @@ import itertools
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from cattrs import structure, unstructure
 
@@ -15,6 +15,9 @@ from bench.core.diagnostic import Diagnostic
 from bench.core.fingerprint import Fingerprint
 from bench.model.benchmark import Variant, format_identifier
 from bench.model.invocation import Command
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsWrite
 
 type Direction = Literal["lower better", "higher better", "uncomparable"]
 
@@ -160,9 +163,34 @@ def diagnostic_excerpt(stdout: str, stderr: str, *, max_len: int = 80) -> str:
 _OUTPUT_FIELDS = ("stdout", "stderr", "env")
 
 
+@overload
 def report_to_json(
-    report: Report, *, indent: int = 2, include_output: bool = False
-) -> str:
+    report: Report,
+    /,
+    *,
+    include_output: bool = False,
+    compact: bool = False,
+    fp: None = None,
+) -> str: ...
+@overload
+def report_to_json(
+    report: Report,
+    /,
+    *,
+    include_output: bool = False,
+    compact: bool = False,
+    fp: SupportsWrite[str],
+) -> None: ...
+
+
+def report_to_json(
+    report: Report,
+    /,
+    *,
+    include_output: bool = False,
+    compact: bool = False,
+    fp: SupportsWrite[str] | None = None,
+) -> str | None:
     """Serialize a Report. `stdout`/`stderr`/`env` are dropped unless
     `include_output`."""
     raw = unstructure(report)
@@ -170,7 +198,15 @@ def report_to_json(
         for ex in raw.get("executions", []):
             for f in _OUTPUT_FIELDS:
                 ex.pop(f, None)
-    return json.dumps(raw, indent=indent)
+
+    kwargs: dict[str, Any] = {"indent": 2}
+    if compact:
+        kwargs = {"indent": 0, "separators": (",", ":")}
+
+    if fp is not None:
+        json.dump(raw, fp, **kwargs)
+    else:
+        return json.dumps(raw, **kwargs)
 
 
 def report_from_json(text: str) -> Report:
