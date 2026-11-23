@@ -1,4 +1,5 @@
 """Reporting: the streaming sinks a run's progress and results are fed to."""
+from __future__ import annotations
 
 from bench.report.base import CompositeReporter, Reporter
 from bench.report.csv import CsvReporter

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from bench.core.metric.base import (
     IterationMetric,
     Metric,

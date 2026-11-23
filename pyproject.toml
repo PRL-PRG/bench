@@ -95,6 +95,15 @@ ignore = [
   "E741" # ambiguous-variable-name
 ]
 
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.per-file-ignores]
+# Breaks TypedDict
+"src/bench/core/fingerprint/system/common.py" = ["I002"]
+"tests/**" = ["I002"]
+"examples/**" = ["I002"]
+
 # ----------
 # Typecheck
 # ----------

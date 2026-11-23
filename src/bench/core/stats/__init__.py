@@ -1,4 +1,5 @@
 """Report -> Statistics -> view models: the numeric half of the analysis layer."""
+from __future__ import annotations
 
 from bench.core.stats.base import (
     BenchKey,
