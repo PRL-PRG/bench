@@ -51,7 +51,11 @@ def _ok(
         runtime=0.5,
         command=("x",),
         variant_label=variant_label,
-        iterations=[Iteration(samples=list(samples) if samples else [], warmup=warmup)],
+        iterations=[
+            Iteration(
+                samples=list(samples) if samples else [], stats={"warmup": warmup}
+            )
+        ],
     )
 
 

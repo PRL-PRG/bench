@@ -62,7 +62,7 @@ def _mark_outliers(
     pools: dict[tuple[str, str], list[float]] = {}
     for execution in executions:
         for it in execution.iterations:
-            if it.warmup:
+            if it.stats.get("warmup", False):
                 continue
             for s in it.samples:
                 pools.setdefault((s.metric, s.unit), []).append(s.value)
@@ -80,7 +80,7 @@ def _mark_outliers(
         new_iters: list[Iteration] = []
         execution_changed = False
         for it in execution.iterations:
-            if it.warmup:
+            if it.stats.get("warmup", False):
                 new_iters.append(it)
                 continue
             new_samples: list[Sample] = []
@@ -203,7 +203,9 @@ class Controller:
             for idx, it in enumerate(execution.iterations):
                 # TODO: Move warmup to execution (?)
                 if not warmup_policy_state.satisfied():
-                    result_iterations[idx] = dataclasses.replace(it, warmup=True)
+                    result_iterations[idx] = dataclasses.replace(
+                        it, stats={**it.stats, "warmup": True}
+                    )
             execution = dataclasses.replace(execution, iterations=result_iterations)
 
             # Observe execution

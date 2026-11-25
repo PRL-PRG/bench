@@ -63,7 +63,7 @@ def _run(
     warmup: bool = False,
     process_samples: list[Sample] | None = None,
 ) -> Execution:
-    it = Iteration(samples=list(samples) if samples else [], warmup=warmup)
+    it = Iteration(samples=list(samples) if samples else [], stats={"warmup": warmup})
     return Execution(
         suite=suite,
         benchmark=bench,
@@ -88,7 +88,7 @@ def _fail(run: int, *, warmup: bool = False) -> Execution:
         command=("x",),
         returncode=7,
         failure="boom",
-        iterations=[Iteration(warmup=True)] if warmup else [],
+        iterations=[Iteration(stats={"warmup": True})] if warmup else [],
     )
 
 

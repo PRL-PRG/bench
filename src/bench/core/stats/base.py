@@ -202,7 +202,7 @@ def summarize(report: Report) -> Statistics:
 
         measured = False
         for it in ex.iterations:
-            if not it.warmup:
+            if not it.stats.get("warmup", False):
                 measured = True
                 for s in it.samples:
                     add(id, "iteration", s)

@@ -131,7 +131,7 @@ def test_warmup_boundary_marked_on_iterations():
     )
 
     assert len(executions) == 5
-    assert [r.iterations[0].warmup for r in executions] == [
+    assert [r.iterations[0].stats.get("warmup", False) for r in executions] == [
         True,
         True,
         False,

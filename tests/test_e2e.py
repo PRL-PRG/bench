@@ -65,7 +65,9 @@ def test_e2e_warmup_then_measure():
 
     # Continuous numbering: the first two iterations are flagged warmup.
     assert [r.run for r in report.executions] == [1, 2, 3, 4]
-    assert [o.warmup for r in report.executions for o in r.iterations] == [
+    assert [
+        o.stats.get("warmup", False) for r in report.executions for o in r.iterations
+    ] == [
         True,
         True,
         False,

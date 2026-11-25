@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 type Direction = Literal["lower better", "higher better", "uncomparable"]
 
+type Annotation = Mapping[str, Any]
+
 
 @dataclass(frozen=True, slots=True)
 class Sample:
@@ -34,7 +36,7 @@ class Sample:
     iteration: int | None = None
     "Process sample if `None`, otherwise it belongs to an iteration"
 
-    extra: Mapping[str, Any] = field(default_factory=dict[str, Any])
+    extra: Annotation = field(default_factory=dict[str, Any])
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,11 +44,11 @@ class Iteration:
     """One measurement within an Execution: the Samples sharing one iteration
     index."""
 
-    samples: list[Sample] = field(default_factory=list[Sample])
-    warmup: bool = False  # a discarded warmup iteration, flagged by the Controller
+    samples: Sequence[Sample] = field(default_factory=list[Sample])
+    stats: Annotation = field(default_factory=dict[str, Any])
 
     def add_sample(self, sample: Sample) -> Iteration:
-        return dataclasses.replace(self, samples=self.samples + [sample])
+        return dataclasses.replace(self, samples=[*self.samples, sample])
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +72,8 @@ class Execution:
     stderr: str = ""
     iterations: list[Iteration] = field(default_factory=list[Iteration])
     process_samples: list[Sample] = field(default_factory=list[Sample])
+
+    stats: Annotation = field(default_factory=dict[str, Any])
 
     def is_failure(self) -> bool:
         return self.failure is not None

@@ -89,8 +89,16 @@ def test_warmup_counts_whole_executions_not_leading_iterations():
     report = SequentialRunner().run(plan([s], Params()))
     assert len(report.executions) == 2
     warm, measured = report.executions
-    assert [it.warmup for it in warm.iterations] == [True, True, True]
-    assert [it.warmup for it in measured.iterations] == [False, False, False]
+    assert [it.stats.get("warmup", False) for it in warm.iterations] == [
+        True,
+        True,
+        True,
+    ]
+    assert [it.stats.get("warmup", False) for it in measured.iterations] == [
+        False,
+        False,
+        False,
+    ]
     assert _values(measured) == [1.0, 2.0, 3.0]
 
 
