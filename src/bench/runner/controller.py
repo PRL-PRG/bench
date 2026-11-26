@@ -137,15 +137,6 @@ class Controller:
             run += 1
             execution = self.execute_benchmark(b, run, verbose)
 
-            # Observe iterations
-            result_iterations = execution.iterations
-            for idx, it in enumerate(execution.iterations):
-                # TODO: Move warmup to execution (?)
-                if not warmup_policy_state.satisfied():
-                    result_iterations[idx] = dataclasses.replace(
-                        it, stats={**it.stats, "warmup": True}
-                    )
-            execution = dataclasses.replace(execution, iterations=result_iterations)
             # Execution statistics
             for st in b.execution_statistics:
                 execution = st.execution_statistics(execution, run)

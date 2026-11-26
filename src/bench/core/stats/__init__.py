@@ -49,6 +49,7 @@ from bench.core.stats.views.base import (
     ReportViewStatistic,
     ViewStatistic,
 )
+from bench.core.stats.views.iteration_warmup import WarmupIterations
 from bench.core.stats.views.outlier import OutlierDetection
 
 __all__ = [
@@ -95,4 +96,5 @@ __all__ = [
     "BenchmarkViewStatistic",
     "ExecutionViewStatistic",
     "OutlierDetection",
+    "WarmupIterations",
 ]
