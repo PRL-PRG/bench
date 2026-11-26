@@ -39,17 +39,17 @@ from bench.core.stats.comparison import (
     compute_by_axis,
     compute_ranking,
 )
-from bench.core.stats.views import (
+from bench.core.stats.views.base import (
     BenchmarkStatistic,
     BenchmarkViewStatistic,
     ExecutionStatistic,
     ExecutionViewStatistic,
     MetricViewFilterStatistic,
-    OutlierDetection,
     ReportStatistic,
     ReportViewStatistic,
     ViewStatistic,
 )
+from bench.core.stats.views.outlier import OutlierDetection
 
 __all__ = [
     # bench.core.stats.base
@@ -85,7 +85,7 @@ __all__ = [
     "compute_by_metric",
     "ByMetricStats",
     "ByMetricBlock",
-    # bench.core.stats.views
+    # bench.core.stats.views.*
     "ReportStatistic",
     "BenchmarkStatistic",
     "ExecutionStatistic",
