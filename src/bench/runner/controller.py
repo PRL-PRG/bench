@@ -16,6 +16,7 @@ from bench.report import Reporter
 if TYPE_CHECKING:
     from bench.model.benchmark import Benchmark
 
+
 def _make_execution(
     b: Benchmark,
     result: InvocationResult,
@@ -47,6 +48,7 @@ def _make_execution(
 
 
 _VERBOSE_LOCK = threading.Lock()
+
 
 class Controller:
     """Run one benchmark variant until its warmup and runs policies are both
@@ -143,6 +145,9 @@ class Controller:
 
             # Observe execution
             if not warmup_policy_state.satisfied():
+                execution = dataclasses.replace(
+                    execution, stats={**execution.stats, "warmup": True}
+                )
                 warmup_policy_state.observe(execution)
 
             elif not runs_policy_state.satisfied():
