@@ -16,7 +16,6 @@ from bench.core.hook import Hook, SetupHook, TearDownHook
 from bench.core.metric import (
     Metric,
 )
-from bench.core.outlier import OutlierDetection
 from bench.core.policy import FixedRuns, StoppingPolicy
 from bench.core.stats.views.base import BenchmarkStatistic, ExecutionStatistic
 from bench.model.benchmark import Benchmark, BenchmarkPred, LabelFn
@@ -136,7 +135,6 @@ class BuilderBase:
     success: Factory[SuccessFn] | None = None
     warmup: Factory[StoppingPolicy] | None = None
     runs: Factory[StoppingPolicy] | None = None
-    outlier_detection: OutlierDetection | None = None
     benchmark_statistics: Sequence[Factory[BenchmarkStatistic]] = dataclasses.field(
         default_factory=list[Factory[BenchmarkStatistic]]
     )
@@ -309,16 +307,6 @@ class BuilderBase:
             [as_build(stat)],
             override=False,
             merge=merge_sequence,
-        )
-
-    def with_outlier_detection(
-        self, d: OutlierDetection, override: bool = False
-    ) -> Self:
-        """Set the outlier-detection strategy (`NoDetection()` = off)."""
-        return self.replace(
-            "outlier_detection",
-            d,
-            override=override,
         )
 
     def with_cooldown(self, seconds: float, override: bool = False) -> Self:

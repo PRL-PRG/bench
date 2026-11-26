@@ -13,7 +13,6 @@ from bench.model.invocation import (
 
 if TYPE_CHECKING:
     from bench.core.metric import Metric
-    from bench.core.outlier import OutlierDetection
     from bench.core.policy import StoppingPolicy
     from bench.core.stats import BenchmarkStatistic, ExecutionStatistic
     from bench.runner import Controller
@@ -36,7 +35,6 @@ class Benchmark:
     success: SuccessFn
     warmup: StoppingPolicy
     runs: StoppingPolicy
-    outlier_detection: OutlierDetection
     benchmark_statistics: Sequence[BenchmarkStatistic]
     execution_statistics: Sequence[ExecutionStatistic]
     cooldown: float

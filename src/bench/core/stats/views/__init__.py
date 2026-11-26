@@ -10,6 +10,7 @@ from bench.core.stats.views.base import (
     ReportViewStatistic,
     ViewStatistic,
 )
+from bench.core.stats.views.outlier import OutlierDetection
 
 __all__ = [
     "ReportStatistic",
@@ -20,4 +21,5 @@ __all__ = [
     "ReportViewStatistic",
     "BenchmarkViewStatistic",
     "ExecutionViewStatistic",
+    "OutlierDetection",
 ]

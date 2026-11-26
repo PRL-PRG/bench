@@ -80,11 +80,6 @@ from bench.core.metric import (
     stderr_metric_source,
     stdout_metric_source,
 )
-from bench.core.outlier import (
-    ModifiedZScore,
-    NoDetection,
-    OutlierDetection,
-)
 from bench.core.policy import (
     CoefficientOfVariation,
     FixedRuns,
@@ -242,10 +237,6 @@ __all__ = [
     "stderr_metric_source",
     "as_metric_source",
     "IterationMetric",
-    # bench.core.outlier
-    "OutlierDetection",
-    "NoDetection",
-    "ModifiedZScore",
     # bench.core.policy
     "StoppingPolicy",
     "PolicyState",

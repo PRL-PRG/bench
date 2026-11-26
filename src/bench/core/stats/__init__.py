@@ -45,6 +45,7 @@ from bench.core.stats.views import (
     ExecutionStatistic,
     ExecutionViewStatistic,
     MetricViewFilterStatistic,
+    OutlierDetection,
     ReportStatistic,
     ReportViewStatistic,
     ViewStatistic,
@@ -93,4 +94,5 @@ __all__ = [
     "ReportViewStatistic",
     "BenchmarkViewStatistic",
     "ExecutionViewStatistic",
+    "OutlierDetection",
 ]

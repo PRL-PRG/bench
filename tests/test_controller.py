@@ -9,7 +9,7 @@ and override ``execute_benchmark`` to return canned ``Execution`` objects — on
 
 from pathlib import Path
 
-from bench import Execution, FixedRuns, Iteration, NoDetection, Sample, bench, suite
+from bench import Execution, FixedRuns, Iteration, Sample, bench, suite
 from bench.builder.suite import plan
 from bench.params import Params
 from bench.report import Reporter
@@ -49,15 +49,13 @@ class _FakeController(Controller):
         )
 
 
-def _planned(runs, *, warmup=0, outlier_detection=None):
+def _planned(runs, *, warmup=0):
     s = (
         suite("S", bench("b").with_command(["true"]))
         .with_cwd(Path("/tmp"))
         .with_warmup(warmup)
         .with_runs(runs)
     )
-    if outlier_detection is not None:
-        s = s.with_outlier_detection(outlier_detection)
     return plan([s], Params())[0]
 
 
@@ -96,17 +94,6 @@ def test_outliers_marked_across_runs():
 
     flags = [r.iterations[0].samples[0].extra.get("outlier", False) for r in executions]
     assert flags == [False] * 7 + [True]
-
-
-def test_no_detection_leaves_samples_unmarked():
-    values = [1.0] * 7 + [100.0]
-    executions = _FakeController(values).run_benchmark(
-        _planned(FixedRuns(8), outlier_detection=NoDetection()), _Collect()
-    )
-
-    assert all(
-        not r.iterations[0].samples[0].extra.get("outlier", False) for r in executions
-    )
 
 
 def test_warmup_iterations_excluded_from_detection():

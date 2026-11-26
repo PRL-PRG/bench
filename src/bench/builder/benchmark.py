@@ -18,7 +18,6 @@ from bench.builder.base import (
 )
 from bench.builder.context import Context, Data
 from bench.builder.default import default_label, default_success
-from bench.core.outlier import ModifiedZScore
 from bench.core.policy import FixedRuns
 from bench.model.benchmark import Benchmark, Variant
 from bench.model.invocation import Invocation
@@ -150,11 +149,6 @@ class BenchmarkBuilder(BuilderBase):
         else:
             runs = self.runs(ctx)
 
-        if self.outlier_detection is None:
-            outlier_detection = ModifiedZScore()
-        else:
-            outlier_detection = self.outlier_detection
-
         benchmark_statistics = [st(ctx) for st in self.benchmark_statistics]
         execution_statistics = [st(ctx) for st in self.execution_statistics]
 
@@ -184,7 +178,6 @@ class BenchmarkBuilder(BuilderBase):
             success=success,
             warmup=warmup,
             runs=runs,
-            outlier_detection=outlier_detection,
             benchmark_statistics=benchmark_statistics,
             execution_statistics=execution_statistics,
             cooldown=cooldown,
