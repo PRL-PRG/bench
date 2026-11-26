@@ -18,6 +18,7 @@ from bench.core.metric import (
 )
 from bench.core.outlier import OutlierDetection
 from bench.core.policy import FixedRuns, StoppingPolicy
+from bench.core.stats.views.base import BenchmarkStatistic, ExecutionStatistic
 from bench.model.benchmark import Benchmark, BenchmarkPred, LabelFn
 from bench.model.invocation import Env, SuccessFn, Timeout
 from bench.runner import Controller
@@ -136,6 +137,12 @@ class BuilderBase:
     warmup: Factory[StoppingPolicy] | None = None
     runs: Factory[StoppingPolicy] | None = None
     outlier_detection: OutlierDetection | None = None
+    benchmark_statistics: Sequence[Factory[BenchmarkStatistic]] = dataclasses.field(
+        default_factory=list[Factory[BenchmarkStatistic]]
+    )
+    execution_statistics: Sequence[Factory[ExecutionStatistic]] = dataclasses.field(
+        default_factory=list[Factory[ExecutionStatistic]]
+    )
     cooldown: float | None = None
     controller: Factory[Controller] | None = None
     hooks: Sequence[Factory[Hook]] = dataclasses.field(
@@ -282,6 +289,26 @@ class BuilderBase:
             "runs",
             as_build(p, coerce_policy),
             override=override,
+        )
+
+    def with_benchmark_statistic(
+        self, stat: BenchmarkStatistic | Factory[BenchmarkStatistic]
+    ) -> Self:
+        return self.replace(
+            "benchmark_statistics",
+            [as_build(stat)],
+            override=False,
+            merge=merge_sequence,
+        )
+
+    def with_execution_statistic(
+        self, stat: ExecutionStatistic | Factory[ExecutionStatistic]
+    ) -> Self:
+        return self.replace(
+            "execution_statistics",
+            [as_build(stat)],
+            override=False,
+            merge=merge_sequence,
         )
 
     def with_outlier_detection(
@@ -440,4 +467,6 @@ _BUILDER_MERGABLE_FIELDS = {
     "hooks": merge_swap(
         merge_sequence
     ),  # The higher-level hooks should run before the lower levels
+    "benchmark_statistics": merge_sequence,
+    "execution_statistics": merge_sequence,
 }

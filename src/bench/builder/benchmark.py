@@ -155,6 +155,9 @@ class BenchmarkBuilder(BuilderBase):
         else:
             outlier_detection = self.outlier_detection
 
+        benchmark_statistics = [st(ctx) for st in self.benchmark_statistics]
+        execution_statistics = [st(ctx) for st in self.execution_statistics]
+
         if self.cooldown is None:
             cooldown = 0.0
         else:
@@ -182,8 +185,8 @@ class BenchmarkBuilder(BuilderBase):
             warmup=warmup,
             runs=runs,
             outlier_detection=outlier_detection,
-            benchmark_statistics=list(), # TODO:
-            execution_statistics=list(), # TODO:
+            benchmark_statistics=benchmark_statistics,
+            execution_statistics=execution_statistics,
             cooldown=cooldown,
             controller=controller,
             hooks=hooks,
