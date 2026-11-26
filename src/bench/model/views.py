@@ -3,11 +3,13 @@ annotations back into it."""
 
 from __future__ import annotations
 
+import abc
 import dataclasses
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 
+from bench.model.benchmark import BenchmarkId
 from bench.model.results import (
     Annotation,
     Execution,
@@ -56,6 +58,7 @@ class Patch:
     sample_extra: dict[_SampleRef, _MutableAnnotation]
     iteration_stats: dict[_IterationRef, _MutableAnnotation]
     execution_stats: dict[_ExecutionRef, _MutableAnnotation]
+    # TODO: Unused collection for now
     report_stats: _MutableAnnotation
 
     def __init__(self) -> None:
@@ -82,58 +85,64 @@ class Patch:
 # ---------------------------------------------------------------------------
 
 
+class View(abc.ABC):
+    @abc.abstractmethod
+    def get_samples(self) -> Sequence[SampleView]: ...
+    @abc.abstractmethod
+    def filter(self, pred: Callable[[SampleView], bool]) -> Self: ...
+
+    def metrics(self, *metrics: str) -> Self:
+        return self.filter(lambda s: s.sample.metric in metrics)
+
+    def group_by[K: Hashable](self, key: Callable[[SampleView], K]) -> dict[K, Self]:
+        # for each sample, get its key
+        keys = {s._ref: key(s) for s in self.get_samples()}  # pyright: ignore[reportPrivateUsage]
+        keys_refs = list(set(k for k in keys.values()))
+        return {
+            k: self.filter(lambda sample: keys[sample._ref] == k)  # pyright: ignore[reportPrivateUsage]
+            for k in keys_refs
+        }
+
+
 @dataclass(frozen=True, slots=True)
-class ReportView:
+class ReportView(View):
     "A view over the whole report"
 
-    _patch: Patch
-    _report: Report
+    patch: Patch
+    report: Report
     executions: Sequence[ExecutionView]
     stats: Annotation
 
     def add_report_stat(self, key: str, value: Any) -> None:
-        self._patch.add_report_stat(key, value)
+        self.patch.add_report_stat(key, value)
 
     def get(self) -> Report:
         return Report(
             [
-                _apply_execution(self._patch, idx, ex)
-                for idx, ex in enumerate(self._report.executions)
+                _apply_execution(self.patch, idx, ex)
+                for idx, ex in enumerate(self.report.executions)
             ],
-            self._report.fingerprint,
+            self.report.fingerprint,
         )
-
-    def get_iterations(self) -> Sequence[IterationView]:
-        return [it for ex in self.executions for it in ex.iterations]
 
     def get_samples(self) -> Sequence[SampleView]:
         return [s for ex in self.executions for s in ex.get_samples()]
 
-    def filter(self, pred: Callable[[SampleView], bool]) -> ReportView:
+    def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
             self, executions=[ex.filter(pred) for ex in self.executions]
         )
 
-    def group_by[K: Hashable](
-        self, key: Callable[[SampleView], K]
-    ) -> dict[K, ReportView]:
-        keys = _sample_keys(_all_samples(self.executions), key)
-        return {k: self.filter(_has_key(keys, k)) for k in _distinct(keys)}
-
 
 @dataclass(frozen=True, slots=True)
-class BenchmarkView:
+class BenchmarkView(View):
     "A view over the executions of a single benchmark"
 
-    _patch: Patch
-    _executions_source: Sequence[Execution]
+    patch: Patch
     executions: Sequence[ExecutionView]
 
     def get(self) -> Sequence[Execution]:
-        return [
-            _apply_execution(self._patch, idx, ex)
-            for idx, ex in enumerate(self._executions_source)
-        ]
+        return [ex.get() for ex in self.executions]
 
     def get_iterations(self) -> Sequence[IterationView]:
         return [it for ex in self.executions for it in ex.iterations]
@@ -141,38 +150,33 @@ class BenchmarkView:
     def get_samples(self) -> Sequence[SampleView]:
         return [s for ex in self.executions for s in ex.get_samples()]
 
-    def filter(self, pred: Callable[[SampleView], bool]) -> BenchmarkView:
+    def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
             self, executions=[ex.filter(pred) for ex in self.executions]
         )
 
-    def group_by[K: Hashable](
-        self, key: Callable[[SampleView], K]
-    ) -> dict[K, BenchmarkView]:
-        keys = _sample_keys(_all_samples(self.executions), key)
-        return {k: self.filter(_has_key(keys, k)) for k in _distinct(keys)}
-
 
 @dataclass(frozen=True, slots=True)
-class ExecutionView:
+class ExecutionView(View):
     "A view over a single execution"
 
-    _patch: Patch
+    patch: Patch
     _ref: _ExecutionRef
+    execution: Execution
     iterations: Sequence[IterationView]
     process_samples: Sequence[SampleView]
     stats: Annotation
 
-    def flatten_iterations(self) -> Sequence[SampleView]:
-        return [sample for it in self.iterations for sample in it.samples]
+    def get(self) -> Execution:
+        return _apply_execution(self.patch, self._ref.execution, self.execution)
 
     def add_execution_stat(self, key: str, value: Any) -> None:
-        self._patch.add_execution_stat(self._ref, key, value)
+        self.patch.add_execution_stat(self._ref, key, value)
 
     def get_samples(self) -> Sequence[SampleView]:
         return [s for it in self.iterations for s in it.samples]
 
-    def filter(self, pred: Callable[[SampleView], bool]) -> ExecutionView:
+    def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
             self,
             iterations=[it.filter(pred) for it in self.iterations],
@@ -181,45 +185,21 @@ class ExecutionView:
 
 
 @dataclass(frozen=True, slots=True)
-class SingleExecutionView:
-    "A standalone view over a single execution"
-
-    _patch: Patch
-    _execution: Execution
-    _idx: int
-    iterations: Sequence[IterationView]
-
-    def get(self) -> Execution:
-        return _apply_execution(self._patch, self._idx, self._execution)
-
-    def get_samples(self) -> Sequence[SampleView]:
-        return [s for it in self.iterations for s in it.samples]
-
-    def filter(self, pred: Callable[[SampleView], bool]) -> SingleExecutionView:
-        return dataclasses.replace(
-            self, iterations=[it.filter(pred) for it in self.iterations]
-        )
-
-    def group_by[K: Hashable](
-        self, key: Callable[[SampleView], K]
-    ) -> dict[K, SingleExecutionView]:
-        keys = _sample_keys(self.get_samples(), key)
-        return {k: self.filter(_has_key(keys, k)) for k in _distinct(keys)}
-
-
-@dataclass(frozen=True, slots=True)
-class IterationView:
+class IterationView(View):
     "A view over a whole iteration"
 
-    _patch: Patch
+    patch: Patch
     _ref: _IterationRef
     samples: Sequence[SampleView]
     stats: Annotation
 
     def add_iteration_stat(self, key: str, value: Any) -> None:
-        self._patch.add_iteration_stat(self._ref, key, value)
+        self.patch.add_iteration_stat(self._ref, key, value)
 
-    def filter(self, pred: Callable[[SampleView], bool]) -> IterationView:
+    def get_samples(self) -> Sequence[SampleView]:
+        return self.samples
+
+    def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(self, samples=[s for s in self.samples if pred(s)])
 
 
@@ -227,41 +207,13 @@ class IterationView:
 class SampleView:
     "A view on a single sample"
 
-    _patch: Patch
+    patch: Patch
     _ref: _SampleRef
     sample: Sample
+    benchmark_id: BenchmarkId
 
     def add_sample_extra(self, key: str, value: Any) -> None:
-        self._patch.add_sample_extra(self._ref, key, value)
-
-
-# ---------------------------------------------------------------------------
-# Grouping helpers
-# ---------------------------------------------------------------------------
-
-
-def _all_samples(executions: Iterable[ExecutionView]) -> Iterable[SampleView]:
-    for ex in executions:
-        yield from ex.get_samples()
-        yield from ex.process_samples
-
-
-# Keyed by ref rather than re-evaluating `key` inside the filter predicate, so
-# `key` runs exactly once per sample.
-def _sample_keys[K: Hashable](
-    samples: Iterable[SampleView], key: Callable[[SampleView], K]
-) -> dict[_SampleRef, K]:
-    return {s._ref: key(s) for s in samples}  # pyright: ignore[reportPrivateUsage]
-
-
-def _distinct[K: Hashable](keys: dict[_SampleRef, K]) -> list[K]:
-    return list(dict.fromkeys(keys.values()))
-
-
-def _has_key[K: Hashable](
-    keys: dict[_SampleRef, K], k: K
-) -> Callable[[SampleView], bool]:
-    return lambda s: keys[s._ref] == k  # pyright: ignore[reportPrivateUsage]
+        self.patch.add_sample_extra(self._ref, key, value)
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +230,7 @@ def report_view(
         patch,
         report,
         [
-            _execution_view(ex, patch, {}, execution_idx=idx)
+            execution_view(ex, patch, execution_idx=idx)
             for idx, ex in enumerate(report.executions)
         ],
         {},
@@ -292,56 +244,54 @@ def benchmark_view(
     patch = Patch() if patch is None else patch
     return BenchmarkView(
         patch,
-        executions,
         [
-            _execution_view(ex, patch, {}, execution_idx=idx)
+            execution_view(ex, patch, execution_idx=idx)
             for idx, ex in enumerate(executions)
         ],
     )
 
 
-def _execution_view(
-    execution: Execution,
-    patch: Patch,
-    stats: Annotation,
-    *,
-    execution_idx: int,
-) -> ExecutionView:
-    stats = {**stats, **execution.stats}
-    return ExecutionView(
-        patch,
-        _ExecutionRef(execution_idx),
-        [
-            _iteration_view(
-                iter, patch, stats, iteration_idx=idx, execution=execution_idx
-            )
-            for idx, iter in enumerate(execution.iterations)
-        ],
-        [
-            _sample_view(sample, patch, stats, position=idx, execution=execution_idx)
-            for idx, sample in enumerate(execution.process_samples)
-        ],
-        stats,
-    )
-
-
-def single_execution_view(
+def execution_view(
     execution: Execution,
     patch: Patch | None = None,
     *,
     execution_idx: int,
-) -> SingleExecutionView:
+) -> ExecutionView:
     patch = Patch() if patch is None else patch
-    return SingleExecutionView(
+    benchmark_id = BenchmarkId(
+        execution.suite,
+        execution.benchmark,
+        execution.variant,
+        execution.variant_label,
+    )
+
+    return ExecutionView(
         patch,
+        _ExecutionRef(execution_idx),
         execution,
-        execution_idx,
         [
             _iteration_view(
-                iter, patch, execution.stats, iteration_idx=idx, execution=execution_idx
+                iter,
+                patch,
+                execution.stats,
+                benchmark_id,
+                iteration_idx=idx,
+                execution=execution_idx,
             )
             for idx, iter in enumerate(execution.iterations)
         ],
+        [
+            _sample_view(
+                sample,
+                patch,
+                execution.stats,
+                benchmark_id,
+                position=idx,
+                execution=execution_idx,
+            )
+            for idx, sample in enumerate(execution.process_samples)
+        ],
+        execution.stats,
     )
 
 
@@ -349,6 +299,7 @@ def _iteration_view(
     iteration: Iteration,
     patch: Patch,
     stats: Annotation,
+    benchmark_id: BenchmarkId,
     *,
     iteration_idx: int,
     execution: int,
@@ -361,7 +312,14 @@ def _iteration_view(
             iteration=iteration_idx,
         ),
         [
-            _sample_view(sample, patch, stats, position=idx, execution=execution)
+            _sample_view(
+                sample,
+                patch,
+                stats,
+                benchmark_id,
+                position=idx,
+                execution=execution,
+            )
             for idx, sample in enumerate(iteration.samples)
         ],
         stats,
@@ -372,6 +330,7 @@ def _sample_view(
     sample: Sample,
     patch: Patch,
     stats: Annotation,
+    benchmark_id: BenchmarkId,
     *,
     position: int,
     execution: int,
@@ -387,6 +346,7 @@ def _sample_view(
             sample,
             extra={**stats, **sample.extra},
         ),
+        benchmark_id,
     )
 
 
