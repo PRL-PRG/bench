@@ -182,6 +182,8 @@ class BenchmarkBuilder(BuilderBase):
             warmup=warmup,
             runs=runs,
             outlier_detection=outlier_detection,
+            benchmark_statistics=list(), # TODO:
+            execution_statistics=list(), # TODO:
             cooldown=cooldown,
             controller=controller,
             hooks=hooks,

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from bench.core.metric import Metric
     from bench.core.outlier import OutlierDetection
     from bench.core.policy import StoppingPolicy
+    from bench.core.stats import BenchmarkStatistic, ExecutionStatistic
     from bench.runner import Controller
 
 # Takes the resolved `Benchmark`, not a `Context`: a label names what actually
@@ -36,6 +37,8 @@ class Benchmark:
     warmup: StoppingPolicy
     runs: StoppingPolicy
     outlier_detection: OutlierDetection
+    benchmark_statistics: Sequence[BenchmarkStatistic]
+    execution_statistics: Sequence[ExecutionStatistic]
     cooldown: float
     controller: Controller
     hooks: Sequence[Hook]

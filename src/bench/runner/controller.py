@@ -17,7 +17,6 @@ from bench.report import Reporter
 if TYPE_CHECKING:
     from bench.model.benchmark import Benchmark
 
-
 def _make_execution(
     b: Benchmark,
     result: InvocationResult,
@@ -107,7 +106,6 @@ def _mark_outliers(
 
 
 _VERBOSE_LOCK = threading.Lock()
-
 
 class Controller:
     """Run one benchmark variant until its warmup and runs policies are both
@@ -207,6 +205,9 @@ class Controller:
                         it, stats={**it.stats, "warmup": True}
                     )
             execution = dataclasses.replace(execution, iterations=result_iterations)
+            # Execution statistics
+            for st in b.execution_statistics:
+                execution = st.execution_statistics(execution, run)
 
             # Observe execution
             if not warmup_policy_state.satisfied():
@@ -217,6 +218,10 @@ class Controller:
 
             reporter.execution_done(execution)
             executions.append(execution)
+
+        # Benchmark statistics
+        for st in b.benchmark_statistics:
+            executions = list(st.benchmark_statistics(executions))
 
         executions = _mark_outliers(executions, b.outlier_detection)
 
