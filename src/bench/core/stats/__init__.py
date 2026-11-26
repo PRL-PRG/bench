@@ -39,6 +39,16 @@ from bench.core.stats.comparison import (
     compute_by_axis,
     compute_ranking,
 )
+from bench.core.stats.views import (
+    BenchmarkStatistic,
+    BenchmarkViewStatistic,
+    ExecutionStatistic,
+    ExecutionViewStatistic,
+    MetricViewFilterStatistic,
+    ReportStatistic,
+    ReportViewStatistic,
+    ViewStatistic,
+)
 
 __all__ = [
     # bench.core.stats.base
@@ -74,4 +84,13 @@ __all__ = [
     "compute_by_metric",
     "ByMetricStats",
     "ByMetricBlock",
+    # bench.core.stats.views
+    "ReportStatistic",
+    "BenchmarkStatistic",
+    "ExecutionStatistic",
+    "ViewStatistic",
+    "MetricViewFilterStatistic",
+    "ReportViewStatistic",
+    "BenchmarkViewStatistic",
+    "ExecutionViewStatistic",
 ]
