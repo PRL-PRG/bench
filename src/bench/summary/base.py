@@ -89,7 +89,7 @@ class MetricFilterSummary(Summary):
     def __init__(self, inner: Summary, metrics: list[str] | str) -> None:
         super().__init__()
         self.inner = inner
-        self.metrics = metrics
+        self.metrics = metrics if isinstance(metrics, list) else [metrics]
 
     def __call__(self, stats: Statistics) -> Group:
         return self.inner(
