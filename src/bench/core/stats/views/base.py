@@ -64,11 +64,8 @@ class ViewStatistic[T: View](abc.ABC):
     @abc.abstractmethod
     def apply_view(self, view: T) -> None: ...
 
-    def on_metrics(self, metrics: list[str] | str) -> MetricViewFilterStatistic[T]:
-        return MetricViewFilterStatistic(self, metrics)
 
-
-class MetricViewFilterStatistic[T: View](ViewStatistic[T]):
+class MetricFilterMixin[T: View](ViewStatistic[T]):
     def __init__(self, inner: ViewStatistic[T], metrics: list[str] | str) -> None:
         self.inner = inner
         self.metrics = metrics if isinstance(metrics, list) else [metrics]
@@ -86,6 +83,11 @@ class ReportViewStatistic(ReportStatistic, ViewStatistic[ReportView]):
     @abc.abstractmethod
     def apply_view(self, view: ReportView) -> None: ...
 
+    def on_metrics(self, metrics: list[str] | str) -> ReportViewStatistic:
+        class FilteredStatistic(MetricFilterMixin[ReportView], ReportViewStatistic): ...
+
+        return FilteredStatistic(self, metrics)
+
 
 class BenchmarkViewStatistic(BenchmarkStatistic, ViewStatistic[BenchmarkView]):
     def benchmark_statistics(
@@ -98,6 +100,13 @@ class BenchmarkViewStatistic(BenchmarkStatistic, ViewStatistic[BenchmarkView]):
     @abc.abstractmethod
     def apply_view(self, view: BenchmarkView) -> None: ...
 
+    def on_metrics(self, metrics: list[str] | str) -> BenchmarkViewStatistic:
+        class FilteredStatistic(
+            MetricFilterMixin[BenchmarkView], BenchmarkViewStatistic
+        ): ...
+
+        return FilteredStatistic(self, metrics)
+
 
 class ExecutionViewStatistic(ExecutionStatistic, ViewStatistic[ExecutionView]):
     def execution_statistics(self, execution: Execution, idx: int) -> Execution:
@@ -107,3 +116,10 @@ class ExecutionViewStatistic(ExecutionStatistic, ViewStatistic[ExecutionView]):
 
     @abc.abstractmethod
     def apply_view(self, view: ExecutionView) -> None: ...
+
+    def on_metrics(self, metrics: list[str] | str) -> ExecutionViewStatistic:
+        class FilteredStatistic(
+            MetricFilterMixin[ExecutionView], ExecutionViewStatistic
+        ): ...
+
+        return FilteredStatistic(self, metrics)
