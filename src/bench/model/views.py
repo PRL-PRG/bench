@@ -174,7 +174,9 @@ class ExecutionView(View):
         self.patch.add_execution_stat(self._ref, key, value)
 
     def get_samples(self) -> Sequence[SampleView]:
-        return [s for it in self.iterations for s in it.samples]
+        return [s for it in self.iterations for s in it.samples] + list(
+            self.process_samples
+        )
 
     def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
