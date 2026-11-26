@@ -65,16 +65,18 @@ Variants can be dropped with `.add_matrix_skip(...)` or `.with_filter(...)`,
 runs spaced with `.with_cooldown(s)`, and a suite's order randomized with
 `.with_shuffle(seed)`.
 
-| Component         | Setter                         |                                                         |
-|-------------------|--------------------------------|---------------------------------------------------------|
-| Metric            | `.with_metric(...)`            | Turns a finished run into samples                       |
-| Stopping policy   | `.with_runs(...)`,             | Decides when a variant has run enough times             |
-|                   | `.with_warmup(...)`            | Same as runs, but marks runs as warmups                 |
-| Runner            | `.with_runner(...)`            | Schedules variants: sequential, parallel or dry         |
-| Reporter          | `.with_reporter(...)`          | Shows progress reports to setup output (JSON, CSV, ...) |
-| Summary           | `.with_summary(...)`           | Renders statistics after the run                        |
-| Hooks             | `.with_hook(...)`              | Runs setup/teardown code around each execution          |
-| Outlier detection | `.with_outlier_detection(...)` | Flags outlying samples                                  |
+| Component           | Setter                            |                                                         |
+|---------------------|-----------------------------------|---------------------------------------------------------|
+| Metric              | `.with_metric(...)`               | Turns a finished run into samples                       |
+| Computed statistics | `.with_execution_statistics(...)` | Compute statistics per each execution                   |
+|                     | `.with_benchmark_statistics(...)` | Compute statistics per each benchmark                   |
+|                     | `.with_report_statistics(...)`    | Compute statistics for the whole experiment             |
+| Stopping policy     | `.with_runs(...)`,                | Decides when a variant has run enough times             |
+|                     | `.with_warmup(...)`               | Same as runs, but marks runs as warmups                 |
+| Runner              | `.with_runner(...)`               | Schedules variants: sequential, parallel or dry         |
+| Reporter            | `.with_reporter(...)`             | Shows progress reports to setup output (JSON, CSV, ...) |
+| Summary             | `.with_summary(...)`              | Renders statistics after the run                        |
+| Hooks               | `.with_hook(...)`                 | Runs setup/teardown code around each execution          |
 
 **Outputs**: live progress, the summary, and optionally `--json`, `--csv` and
 `--dir`. `bench show report.json` re-renders a saved report.
