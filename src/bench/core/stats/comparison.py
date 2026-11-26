@@ -10,15 +10,15 @@ from typing import Literal
 
 from bench.core.stats.base import (
     BenchKey,
-    BenchmarkId,
     Counts,
     Delta,
     Stat,
     Statistics,
+    bench_key,
     geomean_ratio,
     ratio,
 )
-from bench.model.benchmark import Variant, format_variant_pairs
+from bench.model.benchmark import BenchmarkId, Variant, format_variant_pairs
 
 type AxisIssueReason = Literal["absent", "incomplete", "never_combined", "bad_ref"]
 
@@ -77,7 +77,7 @@ def compute_ranking(
             stats,
             _axes_of(axis),
             key=lambda s: (s.id.suite, s.id.benchmark, s.metric_key),
-            scope=lambda s: s.id.bench,
+            scope=lambda s: bench_key(s.id),
             ref=ref,
         )
     blocks: list[ComparisonBlock] = []
@@ -106,7 +106,7 @@ def compute_ranking(
             if entries:
                 blocks.append(
                     ComparisonBlock(
-                        scope=best.id.bench,
+                        scope=bench_key(best.id),
                         axes=(),
                         metric=mk.metric,
                         subject=best.id.variant_label,

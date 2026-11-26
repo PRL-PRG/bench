@@ -15,10 +15,10 @@ from bench.core.stats import (
     ByMetricBlock,
     ByMetricStats,
     Statistics,
+    bench_key,
     compute_by_metric,
     scale_unit,
 )
-from bench.core.stats.base import BenchKey
 from bench.summary.base import (
     MEAN_HEADER_LONG,
     MetricFilterSummary,
@@ -70,7 +70,7 @@ def _by_metric_block(block: ByMetricBlock, styling: Styling, precision: int) -> 
 
     cells = [
         [
-            Cell(Span(bench_label(BenchKey(stat.id.suite, stat.id.benchmark)))),
+            Cell(Span(bench_label(bench_key(stat.id)))),
             Cell(Span(stat.id.variant_label, "name")),
             *mean_cells(
                 stat,

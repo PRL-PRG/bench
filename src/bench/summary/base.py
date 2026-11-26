@@ -20,13 +20,13 @@ from bench.console.styling import (
     num,
 )
 from bench.core.stats import (
+    BenchKey,
     Counts,
     Scale,
     Stat,
     Statistics,
     scale_unit,
 )
-from bench.core.stats.base import BenchKey
 from bench.model.benchmark import Variant, format_benchmark
 
 

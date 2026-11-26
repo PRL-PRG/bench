@@ -10,21 +10,12 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Literal, NamedTuple
 
-from bench.model.benchmark import Variant, format_variant_pairs
+from bench.model.benchmark import BenchmarkId, Variant, format_variant_pairs
 from bench.model.results import Direction, Report, Sample
 
 # ---------------------------------------------------------------------------
 # Stat helper models
 # ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class MetricKey:
-    """What was measured, and in what unit."""
-
-    metric: str
-    unit: str
-    direction: Direction
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,23 +26,17 @@ class BenchKey:
     benchmark: str
 
 
+def bench_key(id: BenchmarkId) -> BenchKey:
+    return BenchKey(id.suite, id.benchmark)
+
+
 @dataclass(frozen=True, slots=True)
-class BenchmarkId:
-    """Which benchmark variant a `Stat` belongs to."""
+class MetricKey:
+    """What was measured, and in what unit."""
 
-    suite: str
-    benchmark: str
-    variant: Variant = Variant()
-    variant_label: str = ""
-
-    @property
-    def bench(self) -> BenchKey:
-        return BenchKey(self.suite, self.benchmark)
-
-    def residual(self, axes: tuple[str, ...]) -> Variant:
-        """The variant with `axes` projected out - what is folded over when an axis
-        is compared."""
-        return Variant(tuple((k, v) for k, v in self.variant if k not in axes))
+    metric: str
+    unit: str
+    direction: Direction
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +130,7 @@ class Statistics:
         return {k: Statistics(v) for k, v in out.items()}
 
     def by_benchmark(self) -> dict[BenchKey, Statistics]:
-        return self.group_by(lambda s: s.id.bench)
+        return self.group_by(lambda s: bench_key(s.id))
 
     def by_metric(self) -> dict[MetricKey, Statistics]:
         return self.group_by(lambda s: s.metric_key)

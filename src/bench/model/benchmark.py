@@ -108,6 +108,21 @@ class Variant:
         return False
 
 
+@dataclass(frozen=True, slots=True)
+class BenchmarkId:
+    """An identifier of a benchmark"""
+
+    suite: str
+    benchmark: str
+    variant: Variant = Variant()
+    variant_label: str = ""
+
+    def residual(self, axes: tuple[str, ...]) -> Variant:
+        """The variant with `axes` projected out - what is folded over when an axis
+        is compared."""
+        return Variant(tuple((k, v) for k, v in self.variant if k not in axes))
+
+
 # ---------------------------------------------------------------------------
 # Format
 # ---------------------------------------------------------------------------

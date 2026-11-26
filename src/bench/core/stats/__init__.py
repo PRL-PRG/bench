@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from bench.core.stats.base import (
     BenchKey,
-    BenchmarkId,
     Counts,
     Delta,
     MetricKey,
@@ -13,6 +12,7 @@ from bench.core.stats.base import (
     Stat,
     Statistics,
     StatType,
+    bench_key,
     geomean_ratio,
     merge_reports,
     ratio,
@@ -44,7 +44,6 @@ __all__ = [
     # bench.core.stats.base
     "MetricKey",
     "BenchKey",
-    "BenchmarkId",
     "StatType",
     "Stat",
     "Statistics",
@@ -52,6 +51,7 @@ __all__ = [
     "Delta",
     "Counts",
     "Ratio",
+    "bench_key",
     "summarize",
     "ratio",
     "geomean_ratio",
