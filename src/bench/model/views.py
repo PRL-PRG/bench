@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import abc
 import dataclasses
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
 
@@ -87,9 +87,13 @@ class Patch:
 
 class View(abc.ABC):
     @abc.abstractmethod
-    def get_samples(self) -> Sequence[SampleView]: ...
+    def __iter__(self) -> Iterator[SampleView]: ...
+
     @abc.abstractmethod
     def filter(self, pred: Callable[[SampleView], bool]) -> Self: ...
+
+    def get_samples(self) -> Sequence[SampleView]:
+        return list(self.__iter__())
 
     def metrics(self, *metrics: str) -> Self:
         return self.filter(lambda s: s.sample.metric in metrics)
@@ -125,8 +129,9 @@ class ReportView(View):
             self.report.fingerprint,
         )
 
-    def get_samples(self) -> Sequence[SampleView]:
-        return [s for ex in self.executions for s in ex.get_samples()]
+    def __iter__(self) -> Iterator[SampleView]:
+        for ex in self.executions:
+            yield from ex
 
     def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
@@ -144,11 +149,9 @@ class BenchmarkView(View):
     def get(self) -> Sequence[Execution]:
         return [ex.get() for ex in self.executions]
 
-    def get_iterations(self) -> Sequence[IterationView]:
-        return [it for ex in self.executions for it in ex.iterations]
-
-    def get_samples(self) -> Sequence[SampleView]:
-        return [s for ex in self.executions for s in ex.get_samples()]
+    def __iter__(self) -> Iterator[SampleView]:
+        for ex in self.executions:
+            yield from ex
 
     def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
@@ -173,10 +176,11 @@ class ExecutionView(View):
     def add_execution_stat(self, key: str, value: Any) -> None:
         self.patch.add_execution_stat(self._ref, key, value)
 
-    def get_samples(self) -> Sequence[SampleView]:
-        return [s for it in self.iterations for s in it.samples] + list(
-            self.process_samples
-        )
+    def __iter__(self) -> Iterator[SampleView]:
+        for it in self.iterations:
+            yield from it
+
+        yield from self.process_samples
 
     def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(
@@ -198,8 +202,8 @@ class IterationView(View):
     def add_iteration_stat(self, key: str, value: Any) -> None:
         self.patch.add_iteration_stat(self._ref, key, value)
 
-    def get_samples(self) -> Sequence[SampleView]:
-        return self.samples
+    def __iter__(self) -> Iterator[SampleView]:
+        yield from self.samples
 
     def filter(self, pred: Callable[[SampleView], bool]) -> Self:
         return dataclasses.replace(self, samples=[s for s in self.samples if pred(s)])
