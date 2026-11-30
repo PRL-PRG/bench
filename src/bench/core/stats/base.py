@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import statistics
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -102,6 +103,22 @@ def to_stat(samples: SampleVector) -> Stat:
     return Stat(list(samples.values()))
 
 
+def benchmark_counts(exs: Sequence[ExecutionView]) -> Counts:
+    return Counts(
+        runs=len(exs),
+        iterations=sum(len(ex.iterations) for ex in exs),
+        failures=sum(1 for e in exs if e.execution.is_failure()),
+        warmups=sum(1 for e in exs if not e.execution.is_failure() and is_warmup(e)),
+        outliers=sum(
+            1
+            for ex in exs
+            if not ex.execution.is_failure()
+            for s in ex
+            if is_outlier(s)
+        ),
+    )
+
+
 def per_benchmark_counts(view: ReportView) -> dict[BenchmarkId, Counts]:
     """Run counters per benchmark variant. Every execution is a run; failed and
     warmup ones are additionally counted as such (a failure is never a warmup)."""
@@ -117,24 +134,7 @@ def per_benchmark_counts(view: ReportView) -> dict[BenchmarkId, Counts]:
         )
         grouped.setdefault(id, []).append(ex)
 
-    return {
-        k: Counts(
-            runs=len(exs),
-            iterations=sum(len(ex.iterations) for ex in exs),
-            failures=sum(1 for e in exs if e.execution.is_failure()),
-            warmups=sum(
-                1 for e in exs if not e.execution.is_failure() and is_warmup(e)
-            ),
-            outliers=sum(
-                1
-                for ex in exs
-                if not ex.execution.is_failure()
-                for s in ex
-                if is_outlier(s)
-            ),
-        )
-        for k, exs in grouped.items()
-    }
+    return {k: benchmark_counts(exs) for k, exs in grouped.items()}
 
 
 # ---------------------------------------------------------------------------
