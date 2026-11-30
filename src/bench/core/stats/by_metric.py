@@ -34,6 +34,7 @@ class ByMetricBlock:
     unit: str
     rows: list[ByMetricRow]
 
+
 @dataclass(frozen=True, slots=True)
 class ByMetricStats:
     blocks: list[ByMetricBlock] = field(default_factory=list[ByMetricBlock])

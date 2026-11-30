@@ -73,12 +73,18 @@ def _by_benchmark_metric_block(
 
     cells: list[list[Cell]] = []
     for row in block.rows:
-        cells.append([
-            *([Cell(Span(format_variant_pairs(row.variant)))] if has_labels else []),
-            *mean_cells(row.stat, scale, extend=has_range),
-            *range_runs_cells(row.stat, scale),
-            counts_cell(row.counts),
-        ])
+        cells.append(
+            [
+                *(
+                    [Cell(Span(format_variant_pairs(row.variant)))]
+                    if has_labels
+                    else []
+                ),
+                *mean_cells(row.stat, scale, extend=has_range),
+                *range_runs_cells(row.stat, scale),
+                counts_cell(row.counts),
+            ]
+        )
 
     # Table
     table = indented(
