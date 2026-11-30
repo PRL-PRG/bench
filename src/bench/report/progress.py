@@ -205,15 +205,20 @@ class ProgressReporter(Reporter):
 
     @staticmethod
     def _summary_line(name: str, executions: list[Execution]) -> str:
-        from bench.core.stats import summarize
+        from bench.core.stats import compute_by_benchmark_metric
         from bench.summary import stat_line
 
-        stats = summarize(Report(executions=list(executions)))
-        elapsed = [s for s in stats if s.metric_key.metric == "elapsed"]
+        model = compute_by_benchmark_metric(Report(executions=list(executions)))
+        elapsed = [
+            row
+            for block in model.blocks
+            if block.metric == "elapsed"
+            for row in block.rows
+        ]
         head = f"[bench.label]Finished:[/] {markup_escape(name)}"
         if not elapsed:
             return f"{head}"
-        return f"{head}: {stat_line(stats, elapsed[0])}"
+        return f"{head}: {stat_line(elapsed[0].stat, elapsed[0].counts)}"
 
     def _print_plain(self, ex: Execution) -> None:
         total_str = str(self._local.total) if self._local.total is not None else "?"

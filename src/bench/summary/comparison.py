@@ -17,13 +17,10 @@ from bench.console.styling import (
     num,
 )
 from bench.core.stats import (
-    Statistics,
-)
-from bench.core.stats.alt.comparison import (
-    ComparisonEntry2,
+    ComparisonEntry,
     ComparisonGroup,
     ComparisonGroupingKey,
-    ComparisonStats2,
+    ComparisonStats,
     compute_comparison,
 )
 from bench.model.benchmark import Variant, format_variant_pairs
@@ -38,13 +35,16 @@ type Orientation = Literal["better_than_ref", "worse_than_ref", "flip"]
 - flip -> always flips the value in a way that it is bigger than 1"""
 
 
-class ComparisonSummary2:
-    # TODO: Replace both summaries with this
+class ComparisonSummary(Summary):
+    """Compare the values of `compare_axes` against a reference, see
+    `compute_comparison`. With no `compare_axes`, every variant axis that is not a
+    grouping axis is compared, i.e. the variants of each benchmark are ranked."""
+
     def __init__(
         self,
         metrics: Sequence[str] | None = None,
         *,
-        compare_axes: Sequence[str],
+        compare_axes: Sequence[str] | None = None,
         grouping_axes: Sequence[str] = (),
         group_by_suite: bool = True,
         group_by_benchmark: bool = True,
@@ -54,7 +54,8 @@ class ComparisonSummary2:
         ref: Sequence[str] | None = None,
         round: int | None = 2,
         orientation: Orientation = "flip",
-    ):
+    ) -> None:
+        super().__init__()
         self.metrics = metrics
         self.compare_axes = compare_axes
         self.grouping_axes = grouping_axes
@@ -66,7 +67,7 @@ class ComparisonSummary2:
         self.orientation: Orientation = orientation
 
     def __call__(self, report: Report) -> Group:
-        return format_comparison2(
+        return format_comparison(
             compute_comparison(
                 report,
                 metrics=self.metrics,
@@ -82,62 +83,8 @@ class ComparisonSummary2:
         )
 
 
-class ComparisonSummary(Summary):
-    """Rank the variants within each benchmark, best first. With `axis`, fold the
-    other (residual) variants within each benchmark and compare the values of that
-    axis instead (e.g. `ComparisonSummary(axis="vm")`). Several axis names are one composite
-    axis, whose values are their combinations (e.g. `axis=["version", "mode"]`).
-    `ref` pins one value as baseline."""
-
-    def __init__(
-        self,
-        *,
-        axis: str | Sequence[str] | None = None,
-        ref: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.axis = axis
-        self.ref = ref
-
-    def __call__(self, stats: Statistics) -> Group:
-        ...
-        # return format_comparison(compute_ranking(stats, axis=self.axis, ref=self.ref))
-
-
-class GeomeanComparisonSummary(Summary):
-    """Rank the values of a matrix `axis` by the geometric mean over benchmarks.
-    Several axis names are one composite axis, whose values are their
-    combinations (e.g. `axis=["version", "mode"]`). `ref` pins one value as the
-    baseline instead of the best performer."""
-
-    def __init__(
-        self,
-        *,
-        axis: str | Sequence[str],
-        ref: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.axis = axis
-        self.ref = ref
-
-    def __call__(self, stats: Statistics) -> Group:
-        ...
-        # return format_comparison(compute_by_axis(stats, axis=self.axis, ref=self.ref))
-
-
-# def format_comparison(model: ComparisonStats, styling: Styling = Styling.RICH) -> Group:
-#     """Both rankings: the variants within a benchmark, and the values of an axis."""
-#     return join_blocks(
-#         [
-#             *(_issue_line(i, styling) for i in model.issues),
-#             *(_comparison_block(b, styling) for b in model.blocks),
-#         ]
-#     )
-#
-
-
-def format_comparison2(
-    model: ComparisonStats2,
+def format_comparison(
+    model: ComparisonStats,
     round: int | None,
     orientation: Orientation,
     styling: Styling = Styling.RICH,
@@ -154,32 +101,6 @@ def format_comparison2(
             if isinstance(b, ComparisonGroup)
         ],
     )
-
-
-#
-# def _issue_line(issue: AxisIssue, styling: Styling) -> str:
-#     name = _axis_name(issue.axes)
-#     match issue.reason:
-#         case "absent":
-#             why = f"axis {name!r} not present in any benchmark"
-#         case "incomplete":
-#             missing = ", ".join(map(repr, issue.missing))
-#             why = f"axis {name!r} incomplete: {missing} not present"
-#         case "never_combined":
-#             why = f"axis {name!r} never combined in one benchmark"
-#         case "bad_ref":
-#             why = (
-#                 f"reference axis {issue.ref!r} is not a value of axis {name!r}"
-#                 " - using the best performer"
-#             )
-#
-#     return styling.collapse_cell(
-#         Cell(
-#             Span(f"Comparison - {name}", "label"),
-#             Span(" "),
-#             Span(f"({why})", "warning"),
-#         )
-#     )
 
 
 def _format_axes(v: Variant) -> str:
@@ -259,7 +180,7 @@ def _comparison_header(
 
 
 def _comparison_value_cell(
-    entry: ComparisonEntry2,
+    entry: ComparisonEntry,
     direction: Direction,
     *,
     round: int | None,

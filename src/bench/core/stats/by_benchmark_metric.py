@@ -10,9 +10,16 @@ from bench.core.stats.base import (
     Counts,
     Scale,
     Stat,
-    Statistics,
+    bench_key,
+    is_outlier,
+    measured,
+    metric_key,
+    per_benchmark_counts,
     scale_unit,
+    to_stats,
 )
+from bench.model.results import Report
+from bench.model.views import report_view
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,26 +66,28 @@ class ByBenchmarkMetricStats:
     )
 
 
-def compute_by_benchmark_metric(stats: Statistics) -> ByBenchmarkMetricStats:
+def compute_by_benchmark_metric(report: Report) -> ByBenchmarkMetricStats:
     """The absolute numbers, one block per (benchmark, metric)."""
+    view = report_view(report)
+    cnt = per_benchmark_counts(view)
 
-    def variant(s: Stat) -> ByBenchmarkMetricVariant:
-        # The counters are the variant's, so they come from the Statistics the
-        # view was handed rather than from the Stat.
-        return ByBenchmarkMetricVariant(
-            s.id.variant_label, s, stats.counts.get(s.id, Counts())
-        )
+    all_samples = measured(view).get_samples()
 
-    blocks: list[ByBenchmarkMetricBlock] = []
-    for bench, grp in stats.by_benchmark().items():
-        for mk, rows in grp.by_metric().items():
-            blocks.append(
-                ByBenchmarkMetricBlock(
-                    bench=bench,
-                    metric=mk.metric,
-                    unit=mk.unit,
-                    rows=[variant(s) for s in rows],
-                    outliers=sum(s.outliers for s in rows),
-                )
+    return ByBenchmarkMetricStats(
+        [
+            ByBenchmarkMetricBlock(
+                bench=bench,
+                metric=mk.metric,
+                unit=mk.unit,
+                rows=[
+                    ByBenchmarkMetricVariant(s.id.variant_label, s, cnt[s.id])
+                    for s in to_stats(samples)
+                ],
+                outliers=sum(1 for s in samples if is_outlier(s)),
             )
-    return ByBenchmarkMetricStats(blocks)
+            for bench, bench_samples in all_samples.group_by(
+                lambda s: bench_key(s.benchmark_id)
+            ).items()
+            for mk, samples in bench_samples.group_by(metric_key).items()
+        ]
+    )

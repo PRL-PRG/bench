@@ -14,9 +14,9 @@ from bench.console.styling import (
 from bench.core.stats import (
     ByBenchmarkMetricBlock,
     ByBenchmarkMetricStats,
-    Statistics,
     compute_by_benchmark_metric,
 )
+from bench.model.results import Report
 from bench.summary.base import (
     MEAN_HEADER_LONG,
     MEAN_HEADER_SHORT,
@@ -32,8 +32,8 @@ from bench.summary.base import (
 class ByBenchmarkMetricSummary(Summary):
     """Absolute `mean ± σ (min … max)` per benchmark variant."""
 
-    def __call__(self, stats: Statistics) -> Group:
-        return format_by_benchmark_metric(compute_by_benchmark_metric(stats))
+    def __call__(self, report: Report) -> Group:
+        return format_by_benchmark_metric(compute_by_benchmark_metric(report))
 
 
 def format_by_benchmark_metric(

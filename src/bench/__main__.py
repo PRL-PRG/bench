@@ -23,7 +23,7 @@ from bench.core.fingerprint import NoProbe, SystemProbe
 from bench.core.fingerprint.base import print_diagnostics
 from bench.core.metric import Time
 from bench.core.policy import FixedRuns, MaxDuration
-from bench.core.stats import merge_reports, summarize
+from bench.core.stats import merge_reports
 from bench.error import BenchError, print_exception
 from bench.model.benchmark import Benchmark
 from bench.model.results import Report, report_from_json
@@ -362,17 +362,17 @@ def _cmd_compare(ns: argparse.Namespace) -> int:
             raise BenchError(f"File not found: {path}")
         named.append((arg, report_from_json(path.read_text())))
 
-    stats = summarize(merge_reports(named))
+    merged = merge_reports(named)
 
     # Per-benchmark a-vs-b: fold each benchmark's inner matrix and compare the
     # files. The first file is the baseline reference.
     formatter = ByBenchmarkMetricSummary() & ComparisonSummary(
-        axis="compare", ref=named[0][0]
+        compare_axes=["compare"], ref=[named[0][0]]
     )
     if params.metric:
         formatter = formatter.on_metrics(params.metric.split(","))
 
-    out = formatter(stats)
+    out = formatter(merged)
     if out.renderables:
         console.print(out)
     return 0

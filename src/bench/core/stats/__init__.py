@@ -1,23 +1,26 @@
-"""Report -> Statistics -> view models: the numeric half of the analysis layer."""
+"""Report -> view models: the numeric half of the analysis layer."""
 
 from __future__ import annotations
 
 from bench.core.stats.base import (
     BenchKey,
     Counts,
-    Delta,
     MetricKey,
     Ratio,
     Scale,
     Stat,
-    Statistics,
     StatType,
     bench_key,
     geomean_ratio,
+    is_outlier,
+    is_warmup,
+    measured,
     merge_reports,
-    ratio,
+    metric_key,
+    per_benchmark_counts,
     scale_unit,
-    summarize,
+    stat_type,
+    to_stats,
 )
 from bench.core.stats.by_benchmark_metric import (
     ByBenchmarkMetricBlock,
@@ -31,13 +34,13 @@ from bench.core.stats.by_metric import (
     compute_by_metric,
 )
 from bench.core.stats.comparison import (
-    AxisIssue,
-    AxisIssueReason,
-    ComparisonBlock,
     ComparisonEntry,
+    ComparisonGroup,
+    ComparisonGroupingKey,
+    ComparisonIssue,
     ComparisonStats,
-    compute_by_axis,
-    compute_ranking,
+    ComparisonValue,
+    compute_comparison,
 )
 from bench.core.stats.views.base import (
     BenchmarkStatistic,
@@ -57,14 +60,17 @@ __all__ = [
     "BenchKey",
     "StatType",
     "Stat",
-    "Statistics",
     "Scale",
-    "Delta",
     "Counts",
     "Ratio",
     "bench_key",
-    "summarize",
-    "ratio",
+    "metric_key",
+    "stat_type",
+    "is_outlier",
+    "is_warmup",
+    "to_stats",
+    "measured",
+    "per_benchmark_counts",
     "geomean_ratio",
     "scale_unit",
     "merge_reports",
@@ -74,13 +80,13 @@ __all__ = [
     "ByBenchmarkMetricBlock",
     "ByBenchmarkMetricVariant",
     # bench.core.stats.comparison
-    "compute_ranking",
-    "compute_by_axis",
+    "compute_comparison",
     "ComparisonStats",
-    "ComparisonBlock",
+    "ComparisonGroup",
+    "ComparisonGroupingKey",
     "ComparisonEntry",
-    "AxisIssue",
-    "AxisIssueReason",
+    "ComparisonValue",
+    "ComparisonIssue",
     # bench.core.stats.by_metric
     "compute_by_metric",
     "ByMetricStats",

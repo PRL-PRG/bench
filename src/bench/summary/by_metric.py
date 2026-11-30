@@ -14,11 +14,11 @@ from bench.console.styling import (
 from bench.core.stats import (
     ByMetricBlock,
     ByMetricStats,
-    Statistics,
     bench_key,
     compute_by_metric,
     scale_unit,
 )
+from bench.model.results import Report
 from bench.summary.base import (
     MEAN_HEADER_LONG,
     MetricFilterSummary,
@@ -46,9 +46,9 @@ class _ByMetricSummaryInner(Summary):
     def __init__(self, precision: int = 2) -> None:
         self._precision = precision
 
-    def __call__(self, stats: Statistics) -> Group:
+    def __call__(self, report: Report) -> Group:
         return format_by_metric(
-            compute_by_metric(stats),
+            compute_by_metric(report),
             Styling.PLAIN,
             precision=self._precision,
         )

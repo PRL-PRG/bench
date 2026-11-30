@@ -11,10 +11,15 @@ from bench.core.stats.base import (
     Ratio,
     Scale,
     Stat,
-    Statistics,
     geomean_ratio,
+    measured,
+    metric_key,
+    per_benchmark_counts,
     scale_unit,
+    to_stats,
 )
+from bench.model.results import Report
+from bench.model.views import report_view
 
 
 @dataclass(frozen=True)
@@ -51,16 +56,21 @@ class ByMetricStats:
     blocks: list[ByMetricBlock] = field(default_factory=list[ByMetricBlock])
 
 
-def compute_by_metric(stats: Statistics) -> ByMetricStats:
-    """One row per benchmark per metric - the terse CI / commit-message view."""
-    blocks: list[ByMetricBlock] = []
-    for mk, grp in stats.by_metric().items():
-        ordered = sorted(grp, key=lambda s: s.id.benchmark)
-        blocks.append(
+def compute_by_metric(report: Report) -> ByMetricStats:
+    """One row per benchmark variant per metric - the terse CI / commit-message view."""
+    view = report_view(report)
+    cnt = per_benchmark_counts(view)
+
+    return ByMetricStats(
+        [
             ByMetricBlock(
                 metric=mk.metric,
                 unit=mk.unit,
-                rows=[(s, stats.counts.get(s.id, Counts())) for s in ordered],
+                rows=[
+                    (s, cnt[s.id])
+                    for s in sorted(to_stats(samples), key=lambda s: s.id.benchmark)
+                ],
             )
-        )
-    return ByMetricStats(blocks)
+            for mk, samples in measured(view).get_samples().group_by(metric_key).items()
+        ]
+    )

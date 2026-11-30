@@ -27,7 +27,6 @@ from bench.summary.by_metric import (
 )
 from bench.summary.comparison import (
     ComparisonSummary,
-    GeomeanComparisonSummary,
 )
 from bench.summary.default import (
     DefaultSummary,
@@ -40,7 +39,6 @@ __all__ = [
     "ComparisonSummary",
     "CompositeSummary",
     "DefaultSummary",
-    "GeomeanComparisonSummary",
     "MEAN_HEADER_LONG",
     "MEAN_HEADER_SHORT",
     "MIN_MAX_HEADER",

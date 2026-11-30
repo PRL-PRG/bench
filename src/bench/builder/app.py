@@ -34,7 +34,6 @@ from bench.core.fingerprint import (
 from bench.core.fingerprint.base import (
     print_diagnostics as do_print_diagnostics,
 )
-from bench.core.stats import summarize
 from bench.core.stats.views.base import ReportStatistic
 from bench.error import BenchError, print_exception
 from bench.model.benchmark import (
@@ -322,7 +321,7 @@ class BenchAppBuilder(BuilderBase):
 
             if summary is not None:
                 console.print()
-                console.print(summary(summarize(report)))
+                console.print(summary(report))
 
             # Report failed runs
             error_console.print(format_failures(report.failures))
@@ -479,8 +478,7 @@ def show_report(
     if params.metric:
         summary = summary.on_metrics(params.metric.split(","))
 
-    stats = summarize(report)
-    console.print(summary(stats))
+    console.print(summary(report))
     return report
 
 
