@@ -3,7 +3,6 @@ from __future__ import annotations
 from rich.console import Group
 
 from bench.console.styling import (
-    INDENT,
     Cell,
     Span,
     Styling,
@@ -16,13 +15,13 @@ from bench.core.stats import (
     ByBenchmarkMetricStats,
     compute_by_benchmark_metric,
 )
+from bench.model.benchmark import format_variant_pairs
 from bench.model.results import Report
 from bench.summary.base import (
     MEAN_HEADER_LONG,
     MEAN_HEADER_SHORT,
     MIN_MAX_HEADER,
     Summary,
-    bench_label,
     counts_cell,
     mean_cells,
     range_runs_cells,
@@ -48,7 +47,7 @@ def _by_benchmark_metric_block(
     # Header
     group_header = styling.collapse_cell(
         Cell(
-            Span(bench_label(block.bench), "label"),
+            Span(f"{block.suite}/{block.benchmark}", "label"),
             Span(" ("),
             Span(block.metric, "metric"),
             Span(")"),
@@ -57,10 +56,12 @@ def _by_benchmark_metric_block(
 
     # Table header
     table_headers: list[Cell] = []
-    if block.has_labels:
+    has_labels = any(len(r.variant) > 0 for r in block.rows)
+    if has_labels:
         table_headers.append(Cell(Span("matrix")))
 
-    if block.has_range:
+    has_range = any(r.stat.n >= 2 for r in block.rows)
+    if has_range:
         table_headers.extend(MEAN_HEADER_LONG)
         table_headers.extend(MIN_MAX_HEADER)
     else:
@@ -68,16 +69,28 @@ def _by_benchmark_metric_block(
         table_headers.append(Cell(Span("")))  # Counts
 
     # Table cells
+    scale = block.scale()
+
     cells: list[list[Cell]] = []
     for row in block.rows:
-        cells.append(
-            [
-                *([Cell(Span(row.label))] if block.has_labels else []),
-                *mean_cells(row.stat, block.scale, extend=block.has_range),
-                *range_runs_cells(row.stat, block.scale),
-                counts_cell(row.counts),
-            ]
-        )
+        row_cells = [
+            *([Cell(Span(format_variant_pairs(row.variant)))] if has_labels else []),
+            *mean_cells(row.stat, scale, extend=has_range),
+            *range_runs_cells(row.stat, scale),
+            counts_cell(row.counts),
+        ]
+
+        if row.counts.outliers:
+            row_cells.append(
+                Cell(
+                    Span(
+                        f"!! {row.counts.outliers} statistical outlier(s)",
+                        "warning",
+                    )
+                )
+            )
+
+        cells.append(row_cells)
 
     # Table
     table = indented(
@@ -89,17 +102,4 @@ def _by_benchmark_metric_block(
         )
     )
 
-    # Outliers
-    outliers = None
-    if block.outliers:
-        outliers = styling.collapse_cell(
-            Cell(
-                Span(" " * INDENT),
-                Span(
-                    f"!! {block.outliers} statistical outlier(s) in {block.metric} !!",
-                    "warning",
-                ),
-            )
-        )
-
-    return Group(group_header, table, *([outliers] if outliers is not None else []))
+    return Group(group_header, table)

@@ -10,12 +10,10 @@ from bench.summary.base import (
     MetricFilterSummary,
     SuiteFilterSummary,
     Summary,
-    bench_label,
     counts_cell,
     mean_cells,
     mean_cells_raw,
     range_runs_cells,
-    stat_line,
 )
 from bench.summary.by_benchmark_metric import (
     ByBenchmarkMetricSummary,
@@ -45,7 +43,6 @@ __all__ = [
     "MetricFilterSummary",
     "SuiteFilterSummary",
     "Summary",
-    "bench_label",
     "counts_cell",
     "format_by_benchmark_metric",
     "format_by_metric",
@@ -53,5 +50,4 @@ __all__ = [
     "mean_cells",
     "mean_cells_raw",
     "range_runs_cells",
-    "stat_line",
 ]

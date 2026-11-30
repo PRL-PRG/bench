@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from rich.console import Group
-from rich.rule import Rule
 from rich.table import Table
 
 from bench.console.styling import (
@@ -16,16 +15,14 @@ from bench.core.stats import (
     ByMetricStats,
     compute_by_metric,
 )
-from bench.core.stats.base import bench_key, scale_unit
+from bench.core.stats.base import scale_unit
 from bench.model.results import Report
 from bench.summary.base import (
     MEAN_HEADER_LONG,
     MetricFilterSummary,
     Summary,
-    bench_label,
     counts_cell,
     mean_cells,
-    mean_cells_raw,
 )
 
 
@@ -69,33 +66,16 @@ def _by_metric_block(block: ByMetricBlock, styling: Styling, precision: int) -> 
 
     cells = [
         [
-            Cell(Span(bench_label(bench_key(stat.id)))),
-            Cell(Span(stat.id.variant_label, "name")),
+            Cell(Span(f"{row.benchmark_id.suite}/{row.benchmark_id.benchmark}")),
+            Cell(Span(row.benchmark_id.variant_label, "name")),
             *mean_cells(
-                stat,
-                scale_unit(stat.mean, stat.metric_key.unit),
+                row.stat,
+                scale_unit(row.stat.mean, block.unit),
                 precision,
                 extend=True,
             ),
-            counts_cell(counts),
+            counts_cell(row.counts),
         ]
-        for stat, counts in block.rows
+        for row in block.rows
     ]
-    table = compose_table(styling, cells, headers, gap=1)
-
-    if block.geomean is not None:
-        table.add_row(Rule())
-
-        geo, sigma = block.geomean
-        table.add_row(
-            *map(
-                styling.collapse_cell,
-                [
-                    Cell(Span("geomean")),
-                    Cell(Span("")),  # variant
-                    *mean_cells_raw(geo, sigma, block.scale),
-                ],
-            )
-        )
-
-    return table
+    return compose_table(styling, cells, headers, gap=1)

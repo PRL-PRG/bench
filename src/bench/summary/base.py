@@ -16,7 +16,6 @@ from rich.console import Group
 from bench.console.styling import (
     Cell,
     Span,
-    Styling,
     join_blocks,
     num,
 )
@@ -24,8 +23,7 @@ from bench.core.stats import (
     Counts,
     Scale,
 )
-from bench.core.stats.base import BenchKey, Stat, scale_unit
-from bench.model.benchmark import Variant, format_benchmark
+from bench.core.stats.base import Stat
 from bench.model.results import Execution, Report, Sample
 
 
@@ -117,11 +115,6 @@ class MetricFilterSummary(Summary):
 # ---------------------------------------------------------------------------
 
 
-def bench_label(key: BenchKey) -> str:
-    """`suite/benchmark`, collapsing the stutter when the two names match."""
-    return format_benchmark(key.suite, key.benchmark, Variant())
-
-
 MEAN_HEADER_LONG = [
     Cell(Span("mean")),
     Cell(Span("±")),
@@ -170,6 +163,7 @@ def _intersperse[T](xs: Sequence[T], sep: T) -> list[T]:
 def counts_cell(counts: Counts) -> Cell:
     """`(N runs, M failed)` count suffix for the by-benchmark and ranking lines.
     Warmup and failure counts appear only when nonzero."""
+    # TODO: Update
     parts: list[Span] = []
     if counts.warmups > 0:
         parts.append(Span(f"{counts.warmups} warmup"))
@@ -199,16 +193,3 @@ def range_runs_cells(stat: Stat, scale: Scale) -> list[Cell]:
             Cell(Span(num(scale(stat.max)), "max"), Span(")")),
         ]
     return []
-
-
-def stat_line(stat: Stat, counts: Counts, styling: Styling = Styling.RICH) -> str:
-    """One-line `mean ± σ unit (min … max) (N runs, M failed)` for a single Stat
-    and its variant's `counts`, matching the by-benchmark table. Markup rather than
-    a renderable, so the progress reporter can interpolate it into a line of its own."""
-
-    scale = scale_unit(stat.mean, stat.metric_key.unit)
-    return styling.collapse_cells(
-        *mean_cells(stat, scale),
-        *range_runs_cells(stat, scale),
-        counts_cell(counts),
-    )

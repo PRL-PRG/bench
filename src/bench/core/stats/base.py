@@ -4,64 +4,22 @@ measured, the per-variant run counters, and samples reduced to `Stat`s."""
 from __future__ import annotations
 
 import dataclasses
-import math
 import statistics
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Literal, NamedTuple
 
 from bench.model.benchmark import BenchmarkId, Variant, format_variant_pairs
-from bench.model.results import Direction, Report
+from bench.model.results import Report
 from bench.model.views import ExecutionView, ReportView, SampleVector, SampleView
-
-# ---------------------------------------------------------------------------
-# Stat helper models
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class BenchKey:
-    """Which benchmark, of which suite."""
-
-    suite: str
-    benchmark: str
-
-
-def bench_key(id: BenchmarkId) -> BenchKey:
-    return BenchKey(id.suite, id.benchmark)
-
-
-@dataclass(frozen=True, slots=True)
-class MetricKey:
-    """What was measured, and in what unit."""
-
-    metric: str
-    unit: str
-    direction: Direction
-
 
 # ---------------------------------------------------------------------------
 # Stat
 # ---------------------------------------------------------------------------
-type StatType = Literal["iteration", "process"]
 
 
 @dataclass(frozen=True)
 class Stat:
-    """The samples of one (benchmark variant, metric, source). Iteration and
-    whole-process samples of the same metric are separate `Stat`s, told apart by
-    `type`.
-
-    How many runs produced them is the variant's, not this row's - see
-    `per_benchmark_counts`. Outliers are counted but kept in `values`.
-    """
-
-    id: BenchmarkId
-    metric_key: MetricKey
-    type: StatType
-
     values: list[float]
-    outliers: int = 0
 
     @cached_property
     def n(self) -> int:
@@ -70,10 +28,6 @@ class Stat:
     @cached_property
     def mean(self) -> float:
         return statistics.mean(self.values)
-
-    @cached_property
-    def median(self) -> float:
-        return statistics.median(self.values)
 
     @cached_property
     def stdev(self) -> float:
@@ -89,27 +43,29 @@ class Stat:
         return max(self.values)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Counts:
     """How many runs a variant contributed."""
 
-    runs: int = 0
-    failures: int = 0
-    warmups: int = 0
+    runs: int
+    iterations: int
+    failures: int
+    warmups: int
+    outliers: int
+
+    def __add__(self, other: Counts) -> Counts:
+        return Counts(
+            runs=self.runs + other.runs,
+            iterations=self.iterations + other.iterations,
+            failures=self.failures + other.failures,
+            warmups=self.warmups + other.warmups,
+            outliers=self.outliers + other.outliers,
+        )
 
 
 # ---------------------------------------------------------------------------
-# Views -> Stat
+# Common filters
 # ---------------------------------------------------------------------------
-
-
-def metric_key(s: SampleView) -> MetricKey:
-    return MetricKey(s.sample.metric, s.sample.unit, s.sample.direction)
-
-
-def stat_type(s: SampleView) -> StatType:
-    is_process = s.ref.iteration is None
-    return "process" if is_process else "iteration"
 
 
 def is_outlier(s: SampleView) -> bool:
@@ -125,22 +81,6 @@ def is_warmup(ex: ExecutionView) -> bool:
     )
 
 
-def to_stats(samples: SampleVector) -> list[Stat]:
-    """One `Stat` per (benchmark variant, metric, source) among `samples`."""
-    groups = samples.group_by(lambda s: (s.benchmark_id, metric_key(s), stat_type(s)))
-
-    return [
-        Stat(
-            id=id,
-            metric_key=mk,
-            type=typ,
-            values=[s.sample.value for s in grp],
-            outliers=sum(1 for s in grp if is_outlier(s)),
-        )
-        for (id, mk, typ), grp in groups.items()
-    ]
-
-
 def measured(view: ReportView) -> ReportView:
     """`view` without failed or warmup executions, and without warmup samples."""
     executions = [
@@ -151,6 +91,15 @@ def measured(view: ReportView) -> ReportView:
     return dataclasses.replace(view, executions=executions).filter(
         lambda s: not s.sample.extra.get("warmup", False)
     )
+
+
+# ---------------------------------------------------------------------------
+# Views -> Stat
+# ---------------------------------------------------------------------------
+
+
+def to_stat(samples: SampleVector) -> Stat:
+    return Stat(list(samples.values()))
 
 
 def per_benchmark_counts(view: ReportView) -> dict[BenchmarkId, Counts]:
@@ -171,9 +120,17 @@ def per_benchmark_counts(view: ReportView) -> dict[BenchmarkId, Counts]:
     return {
         k: Counts(
             runs=len(exs),
+            iterations=sum(len(ex.iterations) for ex in exs),
             failures=sum(1 for e in exs if e.execution.is_failure()),
             warmups=sum(
                 1 for e in exs if not e.execution.is_failure() and is_warmup(e)
+            ),
+            outliers=sum(
+                1
+                for ex in exs
+                if not ex.execution.is_failure()
+                for s in ex
+                if is_outlier(s)
             ),
         )
         for k, exs in grouped.items()
@@ -181,30 +138,11 @@ def per_benchmark_counts(view: ReportView) -> dict[BenchmarkId, Counts]:
 
 
 # ---------------------------------------------------------------------------
-# Geomean math
-# ---------------------------------------------------------------------------
-
-
-class Ratio(NamedTuple):
-    display: float
-    sigma: float
-
-
-def geomean_ratio(ratios: list[Ratio]) -> Ratio:
-    """Geomean of `(display, sigma)` ratios, with propagated absolute sigma."""
-    if not ratios:
-        return Ratio(1.0, 0.0)
-
-    geo = statistics.geometric_mean(r.display for r in ratios)
-    rel = [s / d for d, s in ratios]
-    return Ratio(geo, geo * math.sqrt(sum(e * e for e in rel)) / len(ratios))
-
-
-# ---------------------------------------------------------------------------
 # Scale
 # ---------------------------------------------------------------------------
 
 
+# TODO: Refactor
 @dataclass(frozen=True, slots=True)
 class Scale:
     """A display multiplier and the unit it converts to."""

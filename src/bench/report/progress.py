@@ -206,7 +206,6 @@ class ProgressReporter(Reporter):
     @staticmethod
     def _summary_line(name: str, executions: list[Execution]) -> str:
         from bench.core.stats import compute_by_benchmark_metric
-        from bench.summary import stat_line
 
         model = compute_by_benchmark_metric(Report(executions=list(executions)))
         elapsed = [
@@ -218,7 +217,8 @@ class ProgressReporter(Reporter):
         head = f"[bench.label]Finished:[/] {markup_escape(name)}"
         if not elapsed:
             return f"{head}"
-        return f"{head}: {stat_line(elapsed[0].stat, elapsed[0].counts)}"
+        # return f"{head}: {stat_line(elapsed[0].stat, elapsed[0].counts)}"
+        return "" # TODO: Refactor
 
     def _print_plain(self, ex: Execution) -> None:
         total_str = str(self._local.total) if self._local.total is not None else "?"

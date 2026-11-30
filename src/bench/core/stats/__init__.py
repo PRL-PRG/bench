@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from bench.core.stats.base import (
     Counts,
-    Ratio,
     Scale,
     merge_reports,
 )
@@ -44,7 +43,6 @@ __all__ = [
     # bench.core.stats.base
     "Scale",
     "Counts",
-    "Ratio",
     "merge_reports",
     # bench.core.stats.by_benchmark_metric
     "compute_by_benchmark_metric",

@@ -2,24 +2,25 @@
 
 from __future__ import annotations
 
-import statistics
 from dataclasses import dataclass, field
-from functools import cached_property
 
 from bench.core.stats.base import (
     Counts,
-    Ratio,
-    Scale,
     Stat,
-    geomean_ratio,
     measured,
-    metric_key,
     per_benchmark_counts,
-    scale_unit,
-    to_stats,
+    to_stat,
 )
+from bench.model.benchmark import BenchmarkId
 from bench.model.results import Report
 from bench.model.views import report_view
+
+
+@dataclass(frozen=True)
+class ByMetricRow:
+    benchmark_id: BenchmarkId
+    stat: Stat
+    counts: Counts
 
 
 @dataclass(frozen=True)
@@ -31,25 +32,7 @@ class ByMetricBlock:
 
     metric: str
     unit: str
-    rows: list[tuple[Stat, Counts]]
-
-    @property
-    def has_range(self) -> bool:
-        return any(s.n >= 2 for s, _ in self.rows)
-
-    @cached_property
-    def geomean(self) -> tuple[float, float] | None:
-        if len(self.rows) > 1 and all(s.mean > 0 for s, _ in self.rows):
-            return geomean_ratio([Ratio(s.mean, s.stdev) for s, _ in self.rows])
-        return None
-
-    @cached_property
-    def scale(self) -> Scale:
-        return scale_unit(
-            statistics.mean(map(lambda r: r[0].mean, self.rows)),
-            self.unit,
-        )
-
+    rows: list[ByMetricRow]
 
 @dataclass(frozen=True, slots=True)
 class ByMetricStats:
@@ -64,13 +47,16 @@ def compute_by_metric(report: Report) -> ByMetricStats:
     return ByMetricStats(
         [
             ByMetricBlock(
-                metric=mk.metric,
-                unit=mk.unit,
+                metric=metric,
+                unit=unit,
                 rows=[
-                    (s, cnt[s.id])
-                    for s in sorted(to_stats(samples), key=lambda s: s.id.benchmark)
+                    ByMetricRow(id, to_stat(s), cnt[id])
+                    for id, s in samples.group_by(lambda s: s.benchmark_id).items()
                 ],
             )
-            for mk, samples in measured(view).get_samples().group_by(metric_key).items()
+            for (metric, unit), samples in measured(view)
+            .get_samples()
+            .group_by(lambda s: (s.sample.metric, s.sample.unit))
+            .items()
         ]
     )

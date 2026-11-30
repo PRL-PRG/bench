@@ -32,7 +32,6 @@ from bench.summary import (
     format_by_benchmark_metric,
     format_by_metric,
     format_comparison,
-    stat_line,
 )
 
 
