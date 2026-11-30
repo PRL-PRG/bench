@@ -15,8 +15,21 @@ def metric_key(s: SampleView) -> MetricKey:
 
 
 def stat_type(s: SampleView) -> StatType:
-    is_process = s.ref.iteration is None  # pyright: ignore[reportPrivateUsage]
+    is_process = s.ref.iteration is None
     return "process" if is_process else "iteration"
+
+
+def is_outlier(s: SampleView) -> bool:
+    return s.sample.extra.get("outlier", False)
+
+
+def is_warmup(ex: ExecutionView) -> bool:
+    """Flagged as warmup itself, or every one of its iterations is."""
+    if ex.stats.get("warmup", False):
+        return True
+    return bool(ex.iterations) and all(
+        it.stats.get("warmup", False) for it in ex.iterations
+    )
 
 
 def to_stats(samples: SampleVector) -> list[Stat]:
@@ -29,19 +42,10 @@ def to_stats(samples: SampleVector) -> list[Stat]:
             metric_key=mk,
             type=typ,
             values=[s.sample.value for s in grp],
-            outliers=sum(1 for s in grp if s.sample.extra.get("outlier", False)),
+            outliers=sum(1 for s in grp if is_outlier(s)),
         )
         for (id, mk, typ), grp in groups.items()
     ]
-
-
-def is_warmup(ex: ExecutionView) -> bool:
-    """Flagged as warmup itself, or every one of its iterations is."""
-    if ex.stats.get("warmup", False):
-        return True
-    return bool(ex.iterations) and all(
-        it.stats.get("warmup", False) for it in ex.iterations
-    )
 
 
 def measured(view: ReportView) -> ReportView:

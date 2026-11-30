@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bench.core.stats.alt.base import (
+    is_outlier,
     per_benchmark_counts,
     measured,
     metric_key,
@@ -21,23 +22,23 @@ def compute_by_benchmark_metric(report: Report) -> ByBenchmarkMetricStats:
     view = report_view(report)
     cnt = per_benchmark_counts(view)
 
-    blocks: list[ByBenchmarkMetricBlock] = []
-    by_bench = (
-        measured(view).get_samples().group_by(lambda s: bench_key(s.benchmark_id))
-    )
-    for bench, bench_samples in by_bench.items():
-        for mk, samples in bench_samples.group_by(metric_key).items():
-            stats = to_stats(samples)
-            blocks.append(
-                ByBenchmarkMetricBlock(
-                    bench=bench,
-                    metric=mk.metric,
-                    unit=mk.unit,
-                    rows=[
-                        ByBenchmarkMetricVariant(s.id.variant_label, s, cnt[s.id])
-                        for s in stats
-                    ],
-                    outliers=sum(s.outliers for s in stats),
-                )
+    all_samples = measured(view).get_samples()
+
+    return ByBenchmarkMetricStats(
+        [
+            ByBenchmarkMetricBlock(
+                bench=bench,
+                metric=mk.metric,
+                unit=mk.unit,
+                rows=[
+                    ByBenchmarkMetricVariant(s.id.variant_label, s, cnt[s.id])
+                    for s in to_stats(samples)
+                ],
+                outliers=sum(1 for s in samples if is_outlier(s)),
             )
-    return ByBenchmarkMetricStats(blocks)
+            for bench, bench_samples in all_samples.group_by(
+                lambda s: bench_key(s.benchmark_id)
+            ).items()
+            for mk, samples in bench_samples.group_by(metric_key).items()
+        ]
+    )

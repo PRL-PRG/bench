@@ -23,11 +23,9 @@ def compute_by_metric(report: Report) -> ByMetricStats:
                 unit=mk.unit,
                 rows=[
                     (s, cnt[s.id])
-                    for s in sorted(
-                        to_stats(samples.get_samples()), key=lambda s: s.id.benchmark
-                    )
+                    for s in sorted(to_stats(samples), key=lambda s: s.id.benchmark)
                 ],
             )
-            for mk, samples in measured(view).group_by(metric_key).items()
+            for mk, samples in measured(view).get_samples().group_by(metric_key).items()
         ]
     )

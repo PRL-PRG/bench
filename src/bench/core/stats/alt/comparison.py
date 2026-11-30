@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import math
 import statistics
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 from bench.core.stats.alt.base import (
     measured,
@@ -34,6 +36,29 @@ from bench.model.benchmark import BenchmarkId, Variant
 from bench.model.results import Report
 from bench.model.views import SampleVector, SampleView, report_view
 
+type ComparisonIssue = Literal[""]
+
+
+@dataclass(frozen=True, slots=True)
+class ComparisonValue:
+    """Always value / reference"""
+
+    number: float
+    sigma: float
+
+    def __truediv__(self, other: ComparisonValue) -> ComparisonValue:
+        """Quotient with first-order propagated sigma, assuming independent operands."""
+        q = self.number / other.number
+        rel_sq = (self.sigma / self.number) ** 2 + (other.sigma / other.number) ** 2
+        return ComparisonValue(q, abs(q) * math.sqrt(rel_sq))
+
+    @staticmethod
+    def geomean(values: Sequence[ComparisonValue]) -> ComparisonValue:
+        """Geometric mean with first-order propagated sigma, assuming independent values."""
+        g = statistics.geometric_mean(v.number for v in values)
+        rel = math.sqrt(sum((v.sigma / v.number) ** 2 for v in values)) / len(values)
+        return ComparisonValue(g, g * rel)
+
 
 @dataclass(frozen=True, slots=True)
 class ComparisonKey:
@@ -47,20 +72,13 @@ class ComparisonKey:
 
 @dataclass(frozen=True, slots=True)
 class ComparisonEntry2:
-    """One `N× better than <target>` line. `counts` is omitted where a folded
-    geomean makes per-variant run counts meaningless."""
-
-    delta: Delta
+    value: ComparisonValue
     target: ComparisonKey
     counts: Counts | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class ComparisonBlock2:
-    """`subject` compared against every entry, over one metric. `scope` is the
-    benchmark the ranking is within, or the suite an axis was folded over;
-    `axes` is empty for a plain within-benchmark ranking."""
-
+class ComparisonGroups:
     key: ComparisonKey
     subject: ComparisonKey
     entries: list[ComparisonEntry2]
@@ -68,51 +86,92 @@ class ComparisonBlock2:
 
 @dataclass(frozen=True, slots=True)
 class ComparisonStats2:
-    blocks: list[ComparisonBlock2] = field(default_factory=list[ComparisonBlock2])
-    issues: list[AxisIssue] = field(default_factory=list[AxisIssue])
+    blocks: Sequence[ComparisonGroups | ComparisonIssue] = field(
+        default_factory=list[ComparisonGroups | ComparisonIssue]
+    )
 
 
 def _varaint_extract_axes(variant: Variant, axes: Sequence[str]) -> Variant:
     return Variant.of({k: v for k, v in variant if k in axes})
 
 
+# TODO: Maybe pick if iterations should be collected or aggregated
 def compute_comparison(
     report: Report,
+    metrics: Sequence[str] | None = None,
     *,
     compare_axes: Sequence[str],
     grouping_axes: Sequence[str] = (),
     group_by_suite: bool = True,
     group_by_benchmark: bool = True,
-    aggregate_function: Callable[[Iterable[float]], float] = statistics.geometric_mean,
+    aggregate_function: Callable[[SampleVector], float] = lambda sw: statistics.mean(
+        sw.values()
+    ),
     ref: Sequence[str] | None = None,
 ) -> ComparisonStats2:
-    """Group individual samples, inside of each group select axes across which to compare
-    (multiples samples matching the same compare_axes will be aggregated), and then select a
-    reference to compare the others to.
-    Also implicitly groups by metric - samples from different metrics will never be compared accross
-    each other, as well as samples from different benchmarks and/or suites.
+    """Group samples, aggregate them over specified axes and compare them to a reference.
 
-    `compare_axes` - Do a comparison across these variant axes (e.g. `version` for comparison of the
-    speed of individual versions).
+    This function works on three sets of axes, where axis is benchmark, suite, or a dimension
+    of Variant:
+    - grouping axes - A sample in one group (set of values for these axes) will not be compared
+    with a sample in another group
+    (e.g. `language` to not compare implementations across different languages).
+    - compare axes - The axis along which the comparison will be done
+    (e.g. `version` for comparison of the speed
+    of individual versions).
+    - folded axes - The axes that are neither grouping nor compare, that are going to be aggregated into a single
+    sample point
+    (e.g. `input_size` for aggregating over a single benchmark with different input sizes).
+
+    First samples are grouped by the grouping axes, never interacting between groups. Withing each group, the samples
+    are separated by the compare axes (this makes units of compilation), and then by the fold axes - this separates the
+    samples into cell. Withing each cell, the values are aggregated via `aggregate_function`, then compared with the
+    reference and lastly the comparisons are aggregated vie geometric mean.
+
+    For example, taking only one group looking like:
+    | fold axes (input_size) \\ compare_axes (version) | v1      | v2      |
+    |--------------------------------------------------|---------|---------|
+    | 10                                               | samples | samples |
+    | 20                                               | samples | samples |
+
+    In pseudo-Python code, the result with `v2` being the reference is computed as
+    (`agg` is shorthand for the `aggregate_function`):
+    ```python
+    r1 = agg(samples[input_size=10,version=v1]) / agg(samples[input_size=10,version=v2])
+    r2 = agg(samples[input_size=20,version=v1]) / agg(samples[input_size=20,version=v2])
+    geomean([r1, r2])
+    ```
+
+    Within each group by the folded axes, the samples are aggregated with the
+    `aggreate_function`, then compared with the same values in the reference, and then
+
+    Implicitly samples are group by metric so that samples of different metrics are never compared across each
+    other. Samples across benchmarks and suites can be either be grouped or aggregated, never compared.
+
+    `compare_axes` - Do a comparison across these variant axes.
 
     `grouping_axes` - Samples with different values in these axes will not be compared across each
-    other (e.g. `language` to not compare implementations across different languages).
+    other.
 
     `group_by_suite` - If false, samples across suites will be aggregated.
 
     `group_by_benchmark` - If false, samples across benchmarks will be aggregated (implies `group_by_suite`).
 
-    `aggregate_function` - How to multiple samples mathcing the same compare_axes.
+    `aggregate_function` - How to aggregate multiple samples withing one cell.
 
-    `ref` - How to select a reference, lenght needs to be same with `compare_axes`
-    (e.g. `compute_comparison(..., compare_axes=["VM", "JIT"], ref=["cpython", "off"])` makes the cpython
-    with JIT turned off as a baseline).
-    If `None`, the first item is selected as reference.
+    `ref` - How to select a reference, length needs to be same with `compare_axes`
+    (e.g. `compute_comparison(..., compare_axes=["VM", "JIT"], ref=["cpython", "off"])` makes cpython with JIT
+    turned off the baseline). If `None`, the best performet is selected as reference.
     """
     view = report_view(report)
 
     # TODO: Counts
     samples = measured(view).get_samples()
+    if metrics is not None:
+        samples = samples.filter(lambda s: s.sample.metric in metrics)
+
+    if any(ax in grouping_axes for ax in compare_axes):
+        raise ValueError("grouping_axes and compare_axes need to be disjoint")
 
     def make_grouping_key(sample: SampleView) -> ComparisonKey:
         v = _varaint_extract_axes(sample.benchmark_id.variant, grouping_axes)
@@ -137,6 +196,22 @@ def compute_comparison(
             metric=sample.sample.metric,
         )
 
+    def make_folded_key(sample: SampleView) -> ComparisonKey:
+        v = Variant.of(
+            {
+                k: v
+                for k, v in sample.benchmark_id.variant
+                if k not in compare_axes and k not in grouping_axes
+            }
+        )
+
+        return ComparisonKey(
+            benchmark=sample.benchmark_id.benchmark,
+            suite=sample.benchmark_id.suite,
+            axes=v,
+            metric=sample.sample.metric,
+        )
+
     if ref is not None and len(ref) != len(compare_axes):
         raise ValueError(
             "The reference length does not correspond to length of compare axes"
@@ -147,19 +222,28 @@ def compute_comparison(
     else:
         ref_dict = None
 
-    blocks = list[ComparisonBlock2]()
-    issues = list[AxisIssue]()
+    blocks = list[ComparisonGroups]()
 
     # One group in which comparisons will be done
     for key, group_samples in samples.group_by(make_grouping_key).items():
-        # Groups that will be compared against each other
-        comparison_groups = {
-            comp_key: aggregate_function(values.values())
-            for comp_key, values in group_samples.group_by(make_comparison_key).items()
+        # compare_axes -> fold_axes -> aggregated samples
+        cells = {
+            comp_key: {
+                fold_key: ComparisonValue(
+                    aggregate_function(fold_values),
+                    statistics.stdev(fold_values.values()) if fold_values else 0,
+                )
+                for fold_key, fold_values in comp_values.group_by(
+                    make_folded_key
+                ).items()
+            }
+            for comp_key, comp_values in group_samples.group_by(
+                make_comparison_key
+            ).items()
         }
 
-        if len(comparison_groups) <= 1:
-            # TODO: Notice about a one-sample group?
+        if len(cells) <= 1:
+            # TODO: Notice about a one-sample group
             continue
 
         ref_key = None
@@ -168,7 +252,7 @@ def compute_comparison(
         if ref_dict is not None:
             found_refs = [
                 k
-                for k in comparison_groups
+                for k in cells
                 if all(
                     ax not in ref_dict or ref_dict[ax] == ax_v for ax, ax_v in k.axes
                 )
@@ -178,22 +262,33 @@ def compute_comparison(
 
             if found_refs:
                 ref_key = found_refs[0]
+            else:
+                ...  # TODO: Raise warning
 
         if ref_key is None:
             # A group lacking `ref` falls back to its first item, like with no `ref`.
-            ref_key = next(iter(comparison_groups.keys()))
+            # TODO: Fall back to the best performer
+            ref_key = next(iter(cells.keys()))
 
-        ref_value = comparison_groups.pop(ref_key)
+        ref_values = cells.pop(ref_key)
 
-        comparison_deltas = [
-            ComparisonEntry2(Delta.of(v / ref_value, 0), k)
-            for k, v in comparison_groups.items()
-        ]
-        blocks.append(
-            ComparisonBlock2(key=key, subject=ref_key, entries=comparison_deltas)
-        )
+        entries = list[ComparisonEntry2]()
 
-    return ComparisonStats2(blocks, issues)
+        for comp_key, folds in cells.items():
+            compared = [
+                fold_value / ref_values[fold_key]
+                for fold_key, fold_value in folds.items()
+                if fold_key in ref_values
+            ]
+
+            if compared:
+                entries.append(
+                    ComparisonEntry2(ComparisonValue.geomean(compared), comp_key)
+                )
+
+        blocks.append(ComparisonGroups(key=key, subject=ref_key, entries=entries))
+
+    return ComparisonStats2(blocks)
 
 
 def compute_ranking(
