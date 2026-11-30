@@ -32,7 +32,7 @@ from bench import (
 )
 from bench.builder.suite import plan
 from bench.core.metric import stdout_metric_source
-from bench.core.stats import summarize
+from bench.core.stats import compute_by_metric
 from bench.params import Params
 
 
@@ -89,24 +89,17 @@ def test_warmup_counts_whole_executions_not_leading_iterations():
     report = SequentialRunner().run(plan([s], Params()))
     assert len(report.executions) == 2
     warm, measured = report.executions
-    assert [it.stats.get("warmup", False) for it in warm.iterations] == [
-        True,
-        True,
-        True,
-    ]
-    assert [it.stats.get("warmup", False) for it in measured.iterations] == [
-        False,
-        False,
-        False,
-    ]
+    assert warm.stats.get("warmup", False)
+    assert not measured.stats.get("warmup", False)
+    assert all(not it.stats.get("warmup", False) for it in measured.iterations)
     assert _values(measured) == [1.0, 2.0, 3.0]
 
 
 def test_warmup_iterations_stay_out_of_the_stats():
     s = _iteration_suite(_echo_lines("1.0", "2.0", "3.0"), warmup=1, runs=1)
     report = SequentialRunner().run(plan([s], Params()))
-    (stat,) = list(summarize(report))
-    assert stat.n == 3  # the measured process's iterations only
+    ((row,),) = [b.rows for b in compute_by_metric(report).blocks]
+    assert row.stat.n == 3  # the measured process's iterations only
 
 
 def test_multi_metric_iterations_pair_up():

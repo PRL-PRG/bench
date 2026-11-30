@@ -11,17 +11,15 @@ from bench import (
     ComparisonSummary,
     DefaultSummary,
     Execution,
-    GeomeanComparisonSummary,
     Iteration,
     Report,
     Sample,
-    format_failures,
 )
 from bench.console.theme import BENCH_THEME
-from bench.core.stats import Statistics, summarize
 from bench.model.benchmark import Variant
 from bench.model.invocation import SPAWN_FAIL_RC, TIMEOUT_RC
 from bench.model.results import Direction
+from bench.summary import format_failures
 
 
 def _smp(
@@ -112,22 +110,22 @@ def _matrix_report(values: dict[tuple[str, str], dict[str, float]]) -> Report:
     )
 
 
-def _matrix_data() -> Statistics:
-    return _data(
-        _matrix_report(
-            {
-                ("a", "on"): {"b1": 1.0, "b2": 1.0},
-                ("a", "off"): {"b1": 2.0, "b2": 8.0},  # geomean 4x a/on
-                ("b", "on"): {"b1": 2.0, "b2": 2.0},  # geomean 2x a/on
-                ("b", "off"): {"b1": 6.0, "b2": 6.0},  # geomean 6x a/on
-            }
-        )
+def _matrix_data() -> Report:
+    return _matrix_report(
+        {
+            ("a", "on"): {"b1": 1.0, "b2": 1.0},
+            ("a", "off"): {"b1": 2.0, "b2": 8.0},  # geomean 4x a/on
+            ("b", "on"): {"b1": 2.0, "b2": 2.0},  # geomean 2x a/on
+            ("b", "off"): {"b1": 6.0, "b2": 6.0},  # geomean 6x a/on
+        }
     )
 
 
-def _data(report: Report) -> Statistics:
-    """The `Statistics` a summary consumes (mirrors what the app hands it)."""
-    return summarize(report)
+def _by_axis(*axes: str, ref: list[str] | None = None) -> ComparisonSummary:
+    """Compare the values of `axes` across every benchmark of a suite."""
+    return ComparisonSummary(
+        ["elapsed"], compare_axes=list(axes), group_by_benchmark=False, ref=ref
+    )
 
 
 def _render(renderable: RenderableType) -> str:
@@ -163,13 +161,13 @@ def test_by_benchmark_metric_warns_on_outliers():
         ]
     )
     # Rendering with the real theme also proves every style name exists.
-    out = _render(ByBenchmarkMetricSummary()(_data(r)))
+    out = _render(ByBenchmarkMetricSummary()(r))
     assert "outlier" in out.lower() and "runtime" in out
 
 
 def test_by_benchmark_metric_names_the_metric_and_its_unit():
     r = Report(executions=[_ok(i, samples=[_smp("runtime", 0.5)]) for i in range(1, 4)])
-    out = _render(ByBenchmarkMetricSummary()(_data(r)))
+    out = _render(ByBenchmarkMetricSummary()(r))
     assert "(runtime)" in out  # block header
     assert "ms" in out  # scaled unit column
 
@@ -190,8 +188,8 @@ def test_by_benchmark_metric_counts_runs_not_samples():
             )
         ]
     )
-    out = _render(ByBenchmarkMetricSummary()(_data(r)))
-    assert "(1 runs)" in out
+    out = _render(ByBenchmarkMetricSummary()(r))
+    assert "(1 runs, 1 iterations)" in out
     assert "samples" not in out
     assert "480.00 … 520.00" in out  # the range still spans all three
 
@@ -208,8 +206,8 @@ def test_by_benchmark_metric_shows_warmup_count_when_bench_discarded_runs():
             _ok(3, samples=[_smp("runtime", 0.48)]),
         ]
     )
-    out = _render(ByBenchmarkMetricSummary()(_data(r)))
-    assert "(1 warmup, 3 runs)" in out
+    out = _render(ByBenchmarkMetricSummary()(r))
+    assert "(1 warmup, 3 runs, 3 iterations)" in out
 
 
 def test_by_benchmark_metric_shows_variant_in_rows():
@@ -224,7 +222,7 @@ def test_by_benchmark_metric_shows_variant_in_rows():
             for i in range(1, 4)
         ]
     )
-    out = _render(ByBenchmarkMetricSummary()(_data(r)))
+    out = _render(ByBenchmarkMetricSummary()(r))
     assert "S/b" in out and "vm=python3.14" in out
 
 
@@ -254,48 +252,42 @@ def test_ranking_uses_better_worse_for_higher_is_better():
                 direction="higher better",
             )
         )
-    out = _render(ComparisonSummary()(_data(Report(executions=runs))))
+    out = _render(ComparisonSummary()(Report(executions=runs)))
     assert "fast was" in out and "2.00" in out and "× better than" in out
     assert "higher" not in out and "lower" not in out and "worse" not in out
 
 
-def test_ranking_empty_for_single_variant():
+def test_ranking_single_variant_reports_nothing_to_compare():
     r = Report(
         executions=[_ok(i, samples=[_smp("elapsed", 0.10)]) for i in range(1, 4)]
     )
-    assert ComparisonSummary()(_data(r)).renderables == []
+    out = _render(ComparisonSummary()(r))
+    assert "Only a single sample observed" in out
+    assert "was" not in out
 
 
-def test_ranking_empty_across_distinct_benchmarks():
+def test_ranking_never_compares_distinct_benchmarks():
     runs = []
     for i in range(1, 4):
         runs.append(_ok(i, bench="a", samples=[_smp("elapsed", 0.10)]))
         runs.append(_ok(i, bench="b", samples=[_smp("elapsed", 0.20)]))
-    stats = _data(Report(executions=runs))
-    assert ComparisonSummary()(stats).renderables == []
+    out = _render(ComparisonSummary()(Report(executions=runs)))
+    assert out.count("Only a single sample observed") == 2
+    assert "was" not in out
 
 
-# ----- GeomeanComparisonSummary (within-run axis ranking) --------------------
+# ----- ComparisonSummary across the benchmarks of a suite --------------------
 
 
-def test_grouped_summary_about_the_same():
-    r = _axis_report({"a": {"b1": 1.0}, "b": {"b1": 1.0}})
-    out = _render(
-        GeomeanComparisonSummary(axis="interp").on_metrics("elapsed")(_data(r))
-    )
+def test_by_axis_about_the_same():
+    r = _axis_report({"a": {"b1": 1.0}, "b": {"b1": 1.001}})
+    out = _render(_by_axis("interp")(r))
     assert "about the same as b" in out
     assert "1.00×" not in out
 
 
-# ----- GeomeanComparisonSummary over a composite axis ------------------------
-
-
-def test_grouped_summary_ranks_the_cells_of_a_composite_axis():
-    out = _render(
-        GeomeanComparisonSummary(axis=["interp", "mode"]).on_metrics("elapsed")(
-            _matrix_data()
-        )
-    )
+def test_by_axis_ranks_the_cells_of_a_composite_axis():
+    out = _render(_by_axis("interp", "mode")(_matrix_data()))
     assert "Comparison - interp, mode - S" in out
     assert "interp=a, mode=on was" in out
     assert "2.00× better than interp=b, mode=on" in out
@@ -303,145 +295,63 @@ def test_grouped_summary_ranks_the_cells_of_a_composite_axis():
     assert "6.00× better than interp=b, mode=off" in out
 
 
-def test_grouped_summary_composite_axis_folds_nothing_into_the_geomean():
+def test_by_axis_single_axis_folds_the_other_into_the_geomean():
     """One axis of the same matrix averages the other one in; both axes don't."""
-    out = _render(
-        GeomeanComparisonSummary(axis="interp").on_metrics("elapsed")(_matrix_data())
-    )
+    out = _render(_by_axis("interp")(_matrix_data()))
     assert "a was" in out
     # geomean of the four pairwise ratios, both modes mixed in: 2, 2, 3, 0.75.
     assert "1.73× better than b" in out
 
 
-def test_grouped_summary_composite_axis_ref_pins_one_cell():
-    out = _render(
-        GeomeanComparisonSummary(
-            axis=["interp", "mode"], ref="interp=b, mode=off"
-        ).on_metrics("elapsed")(_matrix_data())
-    )
+def test_by_axis_composite_ref_pins_one_cell():
+    out = _render(_by_axis("interp", "mode", ref=["b", "off"])(_matrix_data()))
     assert "interp=b, mode=off was" in out
     assert "6.00× worse than interp=a, mode=on" in out
 
 
-def test_grouped_summary_composite_axis_ref_ignores_the_order_of_the_names():
-    out = _render(
-        GeomeanComparisonSummary(
-            axis=["interp", "mode"], ref="mode=off,interp=b"
-        ).on_metrics("elapsed")(_matrix_data())
-    )
-    assert "is not a value of axis" not in out
-    assert "interp=b, mode=off was" in out
-
-
-def test_grouped_summary_single_axis_ref_takes_either_form():
-    for ref in ("b", "interp=b"):
-        out = _render(
-            GeomeanComparisonSummary(axis="interp", ref=ref).on_metrics("elapsed")(
-                _matrix_data()
-            )
-        )
-        assert "is not a value of axis" not in out
-        assert "b was" in out
-
-
-def test_grouped_summary_composite_axis_keeps_empty_values_distinct():
+def test_by_axis_composite_axis_keeps_empty_values_distinct():
     """`interp=x, mode=` and `interp=, mode=x` are two cells, not one."""
     r = _matrix_report({("x", ""): {"b1": 1.0}, ("", "x"): {"b1": 100.0}})
-    out = _render(
-        GeomeanComparisonSummary(axis=["interp", "mode"]).on_metrics("elapsed")(
-            _data(r)
-        )
-    )
+    out = _render(_by_axis("interp", "mode")(r))
     assert "interp=x, mode= was" in out
     assert "100.00× better than interp=, mode=x" in out
 
 
-def test_grouped_summary_missing_part_of_a_composite_axis_warns():
-    r = _axis_report({"a": {"b1": 1.0}, "b": {"b1": 2.0}})
-    out = _render(
-        GeomeanComparisonSummary(axis=["interp", "mode"]).on_metrics("elapsed")(
-            _data(r)
-        )
-    )
-    assert "axis 'interp, mode' incomplete: 'mode' not present" in out
-
-
-def test_grouped_summary_missing_axis_of_a_composite_warns():
-    r = _axis_report({"a": {"b1": 1.0}, "b": {"b1": 2.0}})
-    out = _render(
-        GeomeanComparisonSummary(axis=["vm", "mode"]).on_metrics("elapsed")(_data(r))
-    )
-    assert "axis 'vm, mode' not present in any benchmark" in out
-
-
-def test_grouped_summary_composite_axis_never_combined_warns():
-    r = Report(
-        executions=[
-            _ok(1, variant=(("interp", "a"),), samples=[_smp("elapsed", 1.0)]),
-            _ok(1, variant=(("mode", "on"),), samples=[_smp("elapsed", 2.0)]),
-        ]
-    )
-    out = _render(
-        GeomeanComparisonSummary(axis=["interp", "mode"]).on_metrics("elapsed")(
-            _data(r)
-        )
-    )
-    assert "axis 'interp, mode' never combined in one benchmark" in out
-
-
-def test_grouped_summary_unknown_ref_warns_and_falls_back():
-    out = _render(
-        GeomeanComparisonSummary(axis=["interp", "mode"], ref="interp=nope").on_metrics(
-            "elapsed"
-        )(_matrix_data())
-    )
-    assert "reference axis 'interp=nope' is not a value of axis 'interp, mode'" in out
+def test_by_axis_unknown_ref_warns_and_falls_back():
+    out = _render(_by_axis("interp", "mode", ref=["nope", "on"])(_matrix_data()))
+    assert "No reference matched" in out
     assert "interp=a, mode=on was" in out
 
 
-def test_grouped_summary_bare_ref_on_a_composite_axis_warns():
-    """A bare value cannot say which cell it means once the axis is composite."""
-    out = _render(
-        GeomeanComparisonSummary(axis=["interp", "mode"], ref="b").on_metrics(
-            "elapsed"
-        )(_matrix_data())
-    )
-    assert "reference axis 'b' is not a value of axis 'interp, mode'" in out
+def test_by_axis_ref_of_the_wrong_length_is_an_error():
+    # A ref names one value per compared axis; anything else is a mistake in
+    # the benchmark script, so it raises rather than warns.
+    with pytest.raises(ValueError, match="reference length"):
+        _by_axis("interp", "mode", ref=["b"])(_matrix_data())
 
 
-def test_grouped_summary_ref_absent_from_one_group_is_silent():
-    """The ref may legitimately be missing from a suite; only an unknown one warns."""
+def test_by_axis_ref_absent_from_one_group_falls_back_to_best():
     out = _render(
-        GeomeanComparisonSummary(axis="interp", ref="b").on_metrics("elapsed")(
-            _data(
-                Report(
-                    executions=[
-                        *_axis_report({"a": {"b1": 1.0}, "b": {"b1": 2.0}}).executions,
-                        *[
-                            _ok(
-                                1,
-                                suite="T",
-                                bench="b2",
-                                variant=(("interp", v),),
-                                samples=[_smp("elapsed", e)],
-                            )
-                            for v, e in (("a", 1.0), ("c", 3.0))
-                        ],
-                    ]
-                )
+        _by_axis("interp", ref=["b"])(
+            Report(
+                executions=[
+                    *_axis_report({"a": {"b1": 1.0}, "b": {"b1": 2.0}}).executions,
+                    *[
+                        _ok(
+                            1,
+                            suite="T",
+                            bench="b2",
+                            variant=(("interp", v),),
+                            samples=[_smp("elapsed", e)],
+                        )
+                        for v, e in (("a", 1.0), ("c", 3.0))
+                    ],
+                ]
             )
         )
     )
-    assert "is not a value of axis" not in out
     assert "b was" in out  # suite S, pinned
     assert "a was" in out  # suite T, best performer
-
-
-def test_grouped_summary_empty_axis_is_an_error():
-    # A summary configured with no axis is a mistake in the benchmark script,
-    # not a user-facing failure, so it raises ValueError rather than BenchError.
-    with pytest.raises(ValueError, match="at least one matrix dimension"):
-        GeomeanComparisonSummary(axis=[]).on_metrics("elapsed")(_matrix_data())
 
 
 # ----- DefaultSummary + composition ------------------------------------------
@@ -452,18 +362,16 @@ def test_default_summary_composes_by_benchmark_metric_and_ranking():
     for i in range(1, 4):
         runs.append(_vrun(0.10, run=i, label="fast"))
         runs.append(_vrun(0.20, run=i, label="slow"))
-    out = _render(DefaultSummary()(_data(Report(executions=runs))))
+    out = _render(DefaultSummary()(Report(executions=runs)))
     assert "S/b" in out  # by-benchmark block
-    assert "Comparison - S/b" in out  # ranking block
+    assert "Comparison - k - S/b" in out  # ranking block
 
 
 def test_composed_summary_renders_every_part():
-    summary = ByBenchmarkMetricSummary() & GeomeanComparisonSummary(
-        axis="interp"
-    ).on_metrics("elapsed")
-    out = _render(summary(_data(_axis_report({"a": {"x": 4.0}, "b": {"x": 1.0}}))))
+    summary = ByBenchmarkMetricSummary() & _by_axis("interp")
+    out = _render(summary(_axis_report({"a": {"x": 4.0}, "b": {"x": 1.0}})))
     assert "S/x" in out  # ByBenchmarkMetricSummary
-    assert "Comparison - interp" in out  # GeomeanComparisonSummary
+    assert "Comparison - interp" in out  # ComparisonSummary
 
 
 # ----- on_metrics / on_suite -------------------------------------------------
@@ -486,9 +394,7 @@ def _two_metric_report() -> Report:
 
 def test_on_metrics_list_keeps_only_the_named_metrics():
     out = _render(
-        ByBenchmarkMetricSummary().on_metrics(["elapsed_extra"])(
-            _data(_two_metric_report())
-        )
+        ByBenchmarkMetricSummary().on_metrics(["elapsed_extra"])(_two_metric_report())
     )
     assert "(elapsed_extra)" in out
     assert "(elapsed)" not in out
@@ -497,9 +403,7 @@ def test_on_metrics_list_keeps_only_the_named_metrics():
 @pytest.mark.skip
 def test_on_metrics_string_matches_the_whole_metric_name():
     out = _render(
-        ByBenchmarkMetricSummary().on_metrics("elapsed_extra")(
-            _data(_two_metric_report())
-        )
+        ByBenchmarkMetricSummary().on_metrics("elapsed_extra")(_two_metric_report())
     )
     assert "(elapsed_extra)" in out
     assert "(elapsed)" not in out
@@ -512,7 +416,7 @@ def test_on_suite_keeps_only_that_suite():
             *[_ok(i, suite="B", samples=[_smp("elapsed", 0.5)]) for i in range(1, 4)],
         ]
     )
-    out = _render(ByBenchmarkMetricSummary().on_suite("A")(_data(r)))
+    out = _render(ByBenchmarkMetricSummary().on_suite("A")(r))
     assert "A/b" in out
     assert "B/b" not in out
 
@@ -575,5 +479,5 @@ def test_by_metric_filters_by_metric():
             for i in range(1, 4)
         ]
     )
-    out = _render(ByMetricSummary("runtime")(_data(r)))
+    out = _render(ByMetricSummary("runtime")(r))
     assert "runtime" in out and "max_rss" not in out
