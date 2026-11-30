@@ -1,200 +1,255 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import statistics
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 from rich.console import Group
+from rich.markup import escape as markup_escape
 
 from bench.console.styling import (
     INDENT,
     Cell,
     Span,
     Styling,
+    compose_table,
     indented,
     join_blocks,
     num,
 )
 from bench.core.stats import (
-    AxisIssue,
-    BenchKey,
-    ComparisonBlock,
+    ComparisonEntry,
+    ComparisonGroup,
+    ComparisonGroupingKey,
     ComparisonStats,
-    Counts,
-    Delta,
-    Statistics,
-    compute_by_axis,
-    compute_ranking,
+    compute_comparison,
 )
-from bench.summary.base import (
-    Summary,
-    bench_label,
-    counts_cell,
-)
+from bench.core.stats.comparison import ComparisonIssue
+from bench.model.benchmark import Variant, format_variant_pairs
+from bench.model.results import Direction, Report
+from bench.model.views import SampleVector
+from bench.summary.base import Summary, counts_cell
+
+type Orientation = Literal["better_than_ref", "worse_than_ref", "flip"]
+"""How to orient the values
+- better_than_ref -> for speedups
+- worse_than_ref -> for slowdowns
+- flip -> always flips the value in a way that it is bigger than 1"""
 
 
 class ComparisonSummary(Summary):
-    """Rank the variants within each benchmark, best first. With `axis`, fold the
-    other (residual) variants within each benchmark and compare the values of that
-    axis instead (e.g. `ComparisonSummary(axis="vm")`). Several axis names are one composite
-    axis, whose values are their combinations (e.g. `axis=["version", "mode"]`).
-    `ref` pins one value as baseline."""
+    """Compare the values of `compare_axes` against a reference, see
+    `compute_comparison`. With no `compare_axes`, every variant axis that is not a
+    grouping axis is compared, i.e. the variants of each benchmark are ranked."""
 
     def __init__(
         self,
+        metrics: Sequence[str] | None = None,
         *,
-        axis: str | Sequence[str] | None = None,
-        ref: str | None = None,
+        compare_axes: Sequence[str] | None = None,
+        grouping_axes: Sequence[str] = (),
+        group_by_suite: bool = True,
+        group_by_benchmark: bool = True,
+        aggregate_function: Callable[[SampleVector], float] = lambda sw: (
+            statistics.mean(sw.values())
+        ),
+        ref: Sequence[str] | None = None,
+        round: int | None = 2,
+        orientation: Orientation = "flip",
     ) -> None:
         super().__init__()
-        self.axis = axis
+        self.metrics = metrics
+        self.compare_axes = compare_axes
+        self.grouping_axes = grouping_axes
+        self.group_by_suite = group_by_suite
+        self.group_by_benchmark = group_by_benchmark
+        self.aggregate_function = aggregate_function
         self.ref = ref
+        self.round = round
+        self.orientation: Orientation = orientation
 
-    def __call__(self, stats: Statistics) -> Group:
-        return format_comparison(compute_ranking(stats, axis=self.axis, ref=self.ref))
-
-
-class GeomeanComparisonSummary(Summary):
-    """Rank the values of a matrix `axis` by the geometric mean over benchmarks.
-    Several axis names are one composite axis, whose values are their
-    combinations (e.g. `axis=["version", "mode"]`). `ref` pins one value as the
-    baseline instead of the best performer."""
-
-    def __init__(
-        self,
-        *,
-        axis: str | Sequence[str],
-        ref: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.axis = axis
-        self.ref = ref
-
-    def __call__(self, stats: Statistics) -> Group:
-        return format_comparison(compute_by_axis(stats, axis=self.axis, ref=self.ref))
+    def __call__(self, report: Report) -> Group:
+        return format_comparison(
+            compute_comparison(
+                report,
+                metrics=self.metrics,
+                compare_axes=self.compare_axes,
+                grouping_axes=self.grouping_axes,
+                group_by_suite=self.group_by_suite,
+                group_by_benchmark=self.group_by_benchmark,
+                aggregate_function=self.aggregate_function,
+                ref=self.ref,
+            ),
+            round=self.round,
+            orientation=self.orientation,
+        )
 
 
-def format_comparison(model: ComparisonStats, styling: Styling = Styling.RICH) -> Group:
-    """Both rankings: the variants within a benchmark, and the values of an axis."""
+def format_comparison(
+    model: ComparisonStats,
+    round: int | None,
+    orientation: Orientation,
+    styling: Styling = Styling.RICH,
+) -> Group:
     return join_blocks(
         [
-            *(_issue_line(i, styling) for i in model.issues),
-            *(_comparison_block(b, styling) for b in model.blocks),
-        ]
+            _comparison_group(
+                b,
+                styling,
+                round=round,
+                orientation=orientation,
+            )
+            if isinstance(b, ComparisonGroup)
+            else _comparison_issue(b, styling)
+            for b in model.blocks
+        ],
     )
 
 
-def _axis_name(axes: tuple[str, ...]) -> str:
-    return ", ".join(axes)
+def _format_axes(v: Variant) -> str:
+    return v.pairs[0][1] if len(v) == 1 else format_variant_pairs(v)
 
 
-def _issue_line(issue: AxisIssue, styling: Styling) -> str:
-    name = _axis_name(issue.axes)
-    match issue.reason:
-        case "absent":
-            why = f"axis {name!r} not present in any benchmark"
-        case "incomplete":
-            missing = ", ".join(map(repr, issue.missing))
-            why = f"axis {name!r} incomplete: {missing} not present"
-        case "never_combined":
-            why = f"axis {name!r} never combined in one benchmark"
-        case "bad_ref":
-            why = (
-                f"reference axis {issue.ref!r} is not a value of axis {name!r}"
-                " - using the best performer"
-            )
+def _comparison_group(
+    group: ComparisonGroup,
+    styling: Styling,
+    round: int | None,
+    orientation: Orientation,
+) -> Group:
+    header = _comparison_header(group.grouped_by, group.reference, styling)
 
-    return styling.collapse_cell(
+    subject = styling.collapse_cell(
         Cell(
-            Span(f"Comparison - {name}", "label"),
-            Span(" "),
-            Span(f"({why})", "warning"),
+            Span(" " * INDENT),
+            Span(_format_axes(group.reference), "name"),
+            Span(" was"),
         )
     )
 
+    cells = [
+        [
+            _comparison_value_cell(
+                entry,
+                group.grouped_by.metric_direction,
+                round=round,
+                orientation=orientation,
+            ),
+            counts_cell(entry.counts),
+        ]
+        for entry in group.entries
+    ]
 
-def _comparison_header(block: ComparisonBlock, styling: Styling) -> str:
-    scope = (
-        bench_label(block.scope) if isinstance(block.scope, BenchKey) else block.scope
-    )
-    title = [Span("Comparison", "label")]
+    table = compose_table(styling, cells, gap=1, ncols=2)
 
-    if block.axes:
+    return Group(header, subject, indented(table))
+
+
+def _comparison_header(
+    key: ComparisonGroupingKey, reference: Variant, styling: Styling
+) -> str:
+    title = [
+        Span("Comparison", "label"),
+    ]
+
+    if reference:
+        title.append(Span(" - "))
+        title.append(Span(", ".join(k for k, _ in reference), "label"))
+
+    if key.suite is not None:
+        title.append(Span(" - ", "label"))
+
+        title.append(Span(f"{key.suite}", "label"))
+        if key.benchmark is not None:
+            title.append(Span(f"/{key.benchmark}", "label"))
+
+    if key.axes:
+        if key.suite is not None:
+            title.append(Span(", ", "label"))
+        else:
+            title.append(Span(" - ", "label"))
+
         title.append(
             Span(
-                f" - {_axis_name(block.axes)}",
+                f"{markup_escape(format_variant_pairs(key.axes))}",
                 "label",
             )
         )
-
-    title.append(Span(f" - {scope}", "label"))
 
     return styling.collapse_cell(
         Cell(
             *title,
             Span(" ("),
-            Span(block.metric, "metric"),
+            Span(key.metric, "metric"),
             Span(")"),
         )
     )
 
 
-def _delta_than_cell(
-    delta: Delta,
-    comparison: str,
-    counts: Counts | None,
+def _comparison_value_cell(
+    entry: ComparisonEntry,
+    direction: Direction,
     *,
-    show_counts: bool,
-    p: int = 2,
+    round: int | None,
+    orientation: Orientation,
 ) -> Cell:
-    """`1.43 ± 0.02× worse than <target>` (or `about the same as <target>`): the
-    delta, the connective and the target label as one line."""
+    id = _format_axes(entry.target)
 
-    if num(delta.magnitude, p) == num(1.0, p):
-        return Cell(Span("about the same as "), Span(comparison, "name"))
+    value = entry.value
 
-    counts_spans = []
-    if counts is not None:
-        counts_spans = [Span(" "), *counts_cell(counts).spans]
-    elif show_counts:
-        counts_spans = [Span("")]
+    if value.number == 1.0:
+        return Cell(Span("same as ", "better"), Span(id, "name"))
 
-    word = "better" if delta.better else "worse"
+    if num(value.number, round) == num(1.0, round):
+        return Cell(Span("about the same as ", "better"), Span(id, "name"))
+
+    word: Literal["worse", "better"]
+    match orientation:
+        case "flip":
+            if value.number < 1:
+                word = "worse"
+                value = value.reciprocal()
+            else:
+                word = "better"
+
+        case "better_than_ref":
+            word = "better"
+
+        case "worse_than_ref":
+            word = "worse"
+
+    # Flip for higher is better metrics
+    if direction == "higher better":
+        if word == "better":
+            word = "worse"
+        else:
+            word = "better"
+
     return Cell(
-        Span(num(delta.magnitude, p), "value"),
+        Span(num(value.number, round), "value"),
         *(
-            [Span(" ± "), Span(num(delta.sigma, p), "adjustment")]
-            if delta.sigma > 0
+            [Span(" ± "), Span(num(value.sigma, round), "adjustment")]
+            if value.sigma > 0
             else []
         ),
         Span("× "),
         Span(word, word),
         Span(" than "),
-        Span(comparison, "name"),
-        *(counts_spans),
+        Span(id, "name"),
     )
 
 
-def _comparison_block(block: ComparisonBlock, styling: Styling) -> Group:
-    show_counts = any(e.counts is not None for e in block.entries)
+def _comparison_issue(i: ComparisonIssue, styling: Styling) -> str:
+    match i.issue:
+        case "multiple matching refs":
+            why = "Multiple references matched; picking the first one"
+        case "no matching refs":
+            why = "No reference matched"
+        case "single sample":
+            why = "Only a single sample observed"
 
-    header = _comparison_header(block, styling)
-
-    subject = styling.collapse_cell(
+    return _comparison_header(i.grouped_by, Variant(), styling) + styling.collapse_cell(
         Cell(
-            Span(" " * INDENT),
-            Span(block.subject, "name"),
-            Span(" was"),
+            Span(" "),
+            Span(f"({why})", "warning"),
         )
     )
-
-    comparison = Group(
-        *(
-            styling.collapse_cell(
-                _delta_than_cell(
-                    entry.delta, entry.target, entry.counts, show_counts=show_counts
-                )
-            )
-            for entry in block.entries
-        )
-    )
-
-    return Group(header, subject, indented(comparison))

@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
-import statistics
 from dataclasses import dataclass, field
-from functools import cached_property
 
 from bench.core.stats.base import (
     Counts,
-    Ratio,
-    Scale,
     Stat,
-    Statistics,
-    geomean_ratio,
-    scale_unit,
+    measured,
+    per_benchmark_counts,
+    to_stat,
 )
+from bench.model.benchmark import BenchmarkId
+from bench.model.results import Report
+from bench.model.views import report_view
+
+
+@dataclass(frozen=True)
+class ByMetricRow:
+    benchmark_id: BenchmarkId
+    stat: Stat
+    counts: Counts
 
 
 @dataclass(frozen=True)
@@ -26,24 +32,7 @@ class ByMetricBlock:
 
     metric: str
     unit: str
-    rows: list[tuple[Stat, Counts]]
-
-    @property
-    def has_range(self) -> bool:
-        return any(s.n >= 2 for s, _ in self.rows)
-
-    @cached_property
-    def geomean(self) -> tuple[float, float] | None:
-        if len(self.rows) > 1 and all(s.mean > 0 for s, _ in self.rows):
-            return geomean_ratio([Ratio(s.mean, s.stdev) for s, _ in self.rows])
-        return None
-
-    @cached_property
-    def scale(self) -> Scale:
-        return scale_unit(
-            statistics.mean(map(lambda r: r[0].mean, self.rows)),
-            self.unit,
-        )
+    rows: list[ByMetricRow]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,16 +40,24 @@ class ByMetricStats:
     blocks: list[ByMetricBlock] = field(default_factory=list[ByMetricBlock])
 
 
-def compute_by_metric(stats: Statistics) -> ByMetricStats:
-    """One row per benchmark per metric - the terse CI / commit-message view."""
-    blocks: list[ByMetricBlock] = []
-    for mk, grp in stats.by_metric().items():
-        ordered = sorted(grp, key=lambda s: s.id.benchmark)
-        blocks.append(
+def compute_by_metric(report: Report) -> ByMetricStats:
+    """One row per benchmark variant per metric - the terse CI / commit-message view."""
+    view = report_view(report)
+    cnt = per_benchmark_counts(view)
+
+    return ByMetricStats(
+        [
             ByMetricBlock(
-                metric=mk.metric,
-                unit=mk.unit,
-                rows=[(s, stats.counts.get(s.id, Counts())) for s in ordered],
+                metric=metric,
+                unit=unit,
+                rows=[
+                    ByMetricRow(id, to_stat(s), cnt[id])
+                    for id, s in samples.group_by(lambda s: s.benchmark_id).items()
+                ],
             )
-        )
-    return ByMetricStats(blocks)
+            for (metric, unit), samples in measured(view)
+            .get_samples()
+            .group_by(lambda s: (s.sample.metric, s.sample.unit))
+            .items()
+        ]
+    )

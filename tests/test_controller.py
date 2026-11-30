@@ -9,8 +9,9 @@ and override ``execute_benchmark`` to return canned ``Execution`` objects — on
 
 from pathlib import Path
 
-from bench import Execution, FixedRuns, Iteration, NoDetection, Sample, bench, suite
+from bench import Execution, FixedRuns, Iteration, Sample, bench, suite
 from bench.builder.suite import plan
+from bench.core.stats import OutlierDetection
 from bench.params import Params
 from bench.report import Reporter
 from bench.runner import Controller
@@ -49,15 +50,15 @@ class _FakeController(Controller):
         )
 
 
-def _planned(runs, *, warmup=0, outlier_detection=None):
+def _planned(runs, *, warmup=0, outliers=False):
     s = (
         suite("S", bench("b").with_command(["true"]))
         .with_cwd(Path("/tmp"))
         .with_warmup(warmup)
         .with_runs(runs)
     )
-    if outlier_detection is not None:
-        s = s.with_outlier_detection(outlier_detection)
+    if outliers:
+        s = s.with_benchmark_statistic(OutlierDetection())
     return plan([s], Params())[0]
 
 
@@ -87,26 +88,15 @@ def test_stops_when_policy_converges():
 
 
 def test_outliers_marked_across_runs():
-    # Spread cluster (MAD > 0) plus a lone 100: detection (on by default) pools
-    # the values across all runs and flags only the 100.
+    # Spread cluster (MAD > 0) plus a lone 100: detection pools the values
+    # across all runs and flags only the 100.
     values = [10.0, 11.0, 12.0, 10.0, 11.0, 12.0, 10.0, 100.0]
     executions = _FakeController(values).run_benchmark(
-        _planned(FixedRuns(8)), _Collect()
+        _planned(FixedRuns(8), outliers=True), _Collect()
     )
 
     flags = [r.iterations[0].samples[0].extra.get("outlier", False) for r in executions]
     assert flags == [False] * 7 + [True]
-
-
-def test_no_detection_leaves_samples_unmarked():
-    values = [1.0] * 7 + [100.0]
-    executions = _FakeController(values).run_benchmark(
-        _planned(FixedRuns(8), outlier_detection=NoDetection()), _Collect()
-    )
-
-    assert all(
-        not r.iterations[0].samples[0].extra.get("outlier", False) for r in executions
-    )
 
 
 def test_warmup_iterations_excluded_from_detection():
@@ -114,7 +104,7 @@ def test_warmup_iterations_excluded_from_detection():
     # outlier and the warmup sample itself is never flagged.
     values = [100.0] + [1.0] * 7
     executions = _FakeController(values).run_benchmark(
-        _planned(FixedRuns(7), warmup=1), _Collect()
+        _planned(FixedRuns(7), warmup=1, outliers=True), _Collect()
     )
 
     assert all(
@@ -122,8 +112,9 @@ def test_warmup_iterations_excluded_from_detection():
     )
 
 
-def test_warmup_boundary_marked_on_iterations():
-    # warmup=2, runs=3 -> 5 iterations. The first 2 are flagged warmup.
+def test_warmup_boundary_marked_on_executions():
+    # warmup=2, runs=3 -> 5 executions. The warmup policy flags the first 2
+    # whole executions; flagging iterations is `WarmupIterations`' job.
     values = [1.0, 2.0, 3.0, 4.0, 5.0]
     rep = _Collect()
     executions = _FakeController(values).run_benchmark(
@@ -131,7 +122,7 @@ def test_warmup_boundary_marked_on_iterations():
     )
 
     assert len(executions) == 5
-    assert [r.iterations[0].warmup for r in executions] == [
+    assert [r.stats.get("warmup", False) for r in executions] == [
         True,
         True,
         False,

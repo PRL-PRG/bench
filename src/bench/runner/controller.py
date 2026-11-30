@@ -7,7 +7,6 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from bench.core.outlier import NoDetection, OutlierDetection
 from bench.core.process import execute_invocation, interrupted
 from bench.model.benchmark import format_benchmark_verbose
 from bench.model.invocation import InvocationResult
@@ -46,64 +45,6 @@ def _make_execution(
         iterations=iterations,
         process_samples=process_samples,
     )
-
-
-def _mark_outliers(
-    executions: list[Execution], detection: OutlierDetection
-) -> list[Execution]:
-    """Flag outlier Samples per (metric, unit), pooled across the measured
-    (non-warmup) iterations of all executions, i.e., the same values that reach
-    the stats."""
-
-    if isinstance(detection, NoDetection):
-        return executions
-
-    # 1. Pool values per metric in traversal order.
-    pools: dict[tuple[str, str], list[float]] = {}
-    for execution in executions:
-        for it in execution.iterations:
-            if it.warmup:
-                continue
-            for s in it.samples:
-                pools.setdefault((s.metric, s.unit), []).append(s.value)
-
-    # 2. Outlier mask per metric. Nothing flagged -> leave executions untouched.
-    masks = {k: detection.detect(v) for k, v in pools.items()}
-    if not any(any(m) for m in masks.values()):
-        return executions
-
-    # 3. Re-walk in the same order, consuming each metric's mask, rebuilding
-    #    only the executions/iterations/samples that actually change.
-    cursors = {k: iter(m) for k, m in masks.items()}
-    out: list[Execution] = []
-    for execution in executions:
-        new_iters: list[Iteration] = []
-        execution_changed = False
-        for it in execution.iterations:
-            if it.warmup:
-                new_iters.append(it)
-                continue
-            new_samples: list[Sample] = []
-            it_changed = False
-            for s in it.samples:
-                if next(cursors[(s.metric, s.unit)]):
-                    new_samples.append(
-                        dataclasses.replace(s, extra=dict(s.extra) | {"outlier": True})
-                    )
-                    it_changed = True
-                else:
-                    new_samples.append(s)
-            if it_changed:
-                new_iters.append(dataclasses.replace(it, samples=new_samples))
-                execution_changed = True
-            else:
-                new_iters.append(it)
-        out.append(
-            dataclasses.replace(execution, iterations=new_iters)
-            if execution_changed
-            else execution
-        )
-    return out
 
 
 _VERBOSE_LOCK = threading.Lock()
@@ -198,16 +139,15 @@ class Controller:
             run += 1
             execution = self.execute_benchmark(b, run, verbose)
 
-            # Observe iterations
-            result_iterations = execution.iterations
-            for idx, it in enumerate(execution.iterations):
-                # TODO: Move warmup to execution (?)
-                if not warmup_policy_state.satisfied():
-                    result_iterations[idx] = dataclasses.replace(it, warmup=True)
-            execution = dataclasses.replace(execution, iterations=result_iterations)
+            # Execution statistics
+            for st in b.execution_statistics:
+                execution = st.execution_statistics(execution, run)
 
             # Observe execution
             if not warmup_policy_state.satisfied():
+                execution = dataclasses.replace(
+                    execution, stats={**execution.stats, "warmup": True}
+                )
                 warmup_policy_state.observe(execution)
 
             elif not runs_policy_state.satisfied():
@@ -216,7 +156,9 @@ class Controller:
             reporter.execution_done(execution)
             executions.append(execution)
 
-        executions = _mark_outliers(executions, b.outlier_detection)
+        # Benchmark statistics
+        for st in b.benchmark_statistics:
+            executions = list(st.benchmark_statistics(executions))
 
         reporter.benchmark_done(b, executions)
         return executions

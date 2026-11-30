@@ -1,23 +1,11 @@
-"""Report -> Statistics -> view models: the numeric half of the analysis layer."""
+"""Report -> view models: the numeric half of the analysis layer."""
 
 from __future__ import annotations
 
 from bench.core.stats.base import (
-    BenchKey,
-    BenchmarkId,
     Counts,
-    Delta,
-    MetricKey,
-    Ratio,
     Scale,
-    Stat,
-    Statistics,
-    StatType,
-    geomean_ratio,
     merge_reports,
-    ratio,
-    scale_unit,
-    summarize,
 )
 from bench.core.stats.by_benchmark_metric import (
     ByBenchmarkMetricBlock,
@@ -31,31 +19,30 @@ from bench.core.stats.by_metric import (
     compute_by_metric,
 )
 from bench.core.stats.comparison import (
-    AxisIssue,
-    AxisIssueReason,
-    ComparisonBlock,
     ComparisonEntry,
+    ComparisonGroup,
+    ComparisonGroupingKey,
+    ComparisonIssue,
     ComparisonStats,
-    compute_by_axis,
-    compute_ranking,
+    ComparisonValue,
+    compute_comparison,
 )
+from bench.core.stats.views.base import (
+    BenchmarkStatistic,
+    BenchmarkViewStatistic,
+    ExecutionStatistic,
+    ExecutionViewStatistic,
+    ReportStatistic,
+    ReportViewStatistic,
+    ViewStatistic,
+)
+from bench.core.stats.views.iteration_warmup import WarmupIterations
+from bench.core.stats.views.outlier import OutlierDetection
 
 __all__ = [
     # bench.core.stats.base
-    "MetricKey",
-    "BenchKey",
-    "BenchmarkId",
-    "StatType",
-    "Stat",
-    "Statistics",
     "Scale",
-    "Delta",
     "Counts",
-    "Ratio",
-    "summarize",
-    "ratio",
-    "geomean_ratio",
-    "scale_unit",
     "merge_reports",
     # bench.core.stats.by_benchmark_metric
     "compute_by_benchmark_metric",
@@ -63,15 +50,25 @@ __all__ = [
     "ByBenchmarkMetricBlock",
     "ByBenchmarkMetricVariant",
     # bench.core.stats.comparison
-    "compute_ranking",
-    "compute_by_axis",
+    "compute_comparison",
     "ComparisonStats",
-    "ComparisonBlock",
+    "ComparisonGroup",
+    "ComparisonGroupingKey",
     "ComparisonEntry",
-    "AxisIssue",
-    "AxisIssueReason",
+    "ComparisonValue",
+    "ComparisonIssue",
     # bench.core.stats.by_metric
     "compute_by_metric",
     "ByMetricStats",
     "ByMetricBlock",
+    # bench.core.stats.views.*
+    "ReportStatistic",
+    "BenchmarkStatistic",
+    "ExecutionStatistic",
+    "ViewStatistic",
+    "ReportViewStatistic",
+    "BenchmarkViewStatistic",
+    "ExecutionViewStatistic",
+    "OutlierDetection",
+    "WarmupIterations",
 ]

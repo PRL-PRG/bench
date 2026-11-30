@@ -73,12 +73,16 @@ class CsvReporter(Reporter):
                     base[k] = e.variant.get(k, "")
 
                 execution_warmup = len(e.iterations) > 0 and all(
-                    i.warmup for i in e.iterations
+                    i.stats.get("warmup", False) for i in e.iterations
                 )
 
                 for sample, warmup in itertools.chain(
                     zip(e.process_samples, itertools.repeat(execution_warmup)),
-                    ((s, i.warmup) for i in e.iterations for s in i.samples),
+                    (
+                        (s, i.stats.get("warmup", False))
+                        for i in e.iterations
+                        for s in i.samples
+                    ),
                 ):
                     w.writerow(
                         base

@@ -34,7 +34,7 @@ from bench.core.fingerprint import (
 from bench.core.fingerprint.base import (
     print_diagnostics as do_print_diagnostics,
 )
-from bench.core.stats import summarize
+from bench.core.stats.views.base import ReportStatistic
 from bench.error import BenchError, print_exception
 from bench.model.benchmark import (
     Benchmark,
@@ -106,6 +106,9 @@ class BenchAppBuilder(BuilderBase):
 
     params: type[Params] | None = None
 
+    report_statistics: Sequence[ParamFactory[ReportStatistic]] = dataclasses.field(
+        default_factory=list[ParamFactory[ReportStatistic]]
+    )
     reporter: ParamFactory[Reporter] | None = None
     summary: Summary | None = None
     runner: ParamFactory[Runner] | None = None
@@ -140,6 +143,16 @@ class BenchAppBuilder(BuilderBase):
         """Replace the params class whose fields become the CLI flags, so one
         app can be reused with a different parameter set."""
         return self.replace("params", params, override=override)
+
+    def with_report_statistics(
+        self, stat: ReportStatistic | ParamFactory[ReportStatistic]
+    ) -> BenchAppBuilder:
+        return self.replace(
+            "report_statistics",
+            [as_param_build(stat)],
+            override=False,
+            merge=merge_sequence,
+        )
 
     def with_reporter(
         self, reporter: Reporter | ParamFactory[Reporter], override: bool = False
@@ -208,7 +221,10 @@ class BenchAppBuilder(BuilderBase):
 
         return plan(suites, params)
 
-    # ----- instantiate reporter -----------
+    # ----- instantiate -----------
+    def get_statistics(self, params: Params) -> Sequence[ReportStatistic]:
+        return [st(params) for st in self.report_statistics]
+
     def get_reporter(self, params: Params, *, use_defaults: bool) -> Reporter | None:
         if self.reporter is not None:
             return self.reporter(params)
@@ -217,7 +233,6 @@ class BenchAppBuilder(BuilderBase):
 
         return None
 
-    # ----- instantiate summary -----------
     def get_summary(self, *, use_defaults: bool) -> Summary | None:
         if self.summary is not None:
             return self.summary
@@ -265,6 +280,7 @@ class BenchAppBuilder(BuilderBase):
                 do_print_diagnostics(fingerprint.diagnostics, "Machine checks")
 
             # Setup report
+            statistics = self.get_statistics(params)
             reporter = self.get_reporter(params, use_defaults=use_defaults)
             summary = self.get_summary(use_defaults=use_defaults)
 
@@ -300,9 +316,12 @@ class BenchAppBuilder(BuilderBase):
                 fingerprint,
             )
 
+            for st in statistics:
+                report = st.report_statistics(report)
+
             if summary is not None:
                 console.print()
-                console.print(summary(summarize(report)))
+                console.print(summary(report))
 
             # Report failed runs
             error_console.print(format_failures(report.failures))
@@ -459,8 +478,7 @@ def show_report(
     if params.metric:
         summary = summary.on_metrics(params.metric.split(","))
 
-    stats = summarize(report)
-    console.print(summary(stats))
+    console.print(summary(report))
     return report
 
 

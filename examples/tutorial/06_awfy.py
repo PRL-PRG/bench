@@ -29,7 +29,6 @@ from bench import (
     ByBenchmarkMetricSummary,
     ComparisonSummary,
     Context,
-    GeomeanComparisonSummary,
     RegexMetric,
     SharedBenchParams,
     bench,
@@ -90,7 +89,9 @@ awfy = (
 summary = (
     ByBenchmarkMetricSummary()
     & ComparisonSummary()
-    & GeomeanComparisonSummary(axis="vm").on_metrics(["runtime", "max_rss"])
+    & ComparisonSummary(compare_axes=["vm"], group_by_benchmark=False).on_metrics(
+        ["runtime", "max_rss"]
+    )
 )
 
 if __name__ == "__main__":

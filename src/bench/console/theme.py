@@ -11,6 +11,8 @@ BENCH_THEME = Theme(
         "bench.success": "green",
         "bench.warning": "yellow",
         "bench.failure": "red",
+        # Execution
+        "bench.warmup": "cyan",
         # Label
         "bench.name": "magenta",
         "bench.label": "bold",

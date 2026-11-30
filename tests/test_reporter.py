@@ -22,7 +22,6 @@ from bench import (
     bench,
     bench_app,
     execution_dir,
-    format_failures,
     report_from_json,
     suite,
 )
@@ -34,6 +33,7 @@ from bench.model.benchmark import Variant
 from bench.model.results import Execution, Iteration, Report, Sample
 from bench.params import Params, SharedReporterParams, SharedRunnerParams
 from bench.report.progress import _TUI
+from bench.summary import format_failures
 
 
 def test_dirreporter_writes_on_execution_done(tmp_path):
