@@ -73,24 +73,12 @@ def _by_benchmark_metric_block(
 
     cells: list[list[Cell]] = []
     for row in block.rows:
-        row_cells = [
+        cells.append([
             *([Cell(Span(format_variant_pairs(row.variant)))] if has_labels else []),
             *mean_cells(row.stat, scale, extend=has_range),
             *range_runs_cells(row.stat, scale),
             counts_cell(row.counts),
-        ]
-
-        if row.counts.outliers:
-            row_cells.append(
-                Cell(
-                    Span(
-                        f"!! {row.counts.outliers} statistical outlier(s)",
-                        "warning",
-                    )
-                )
-            )
-
-        cells.append(row_cells)
+        ])
 
     # Table
     table = indented(

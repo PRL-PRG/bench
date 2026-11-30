@@ -163,13 +163,18 @@ def _intersperse[T](xs: Sequence[T], sep: T) -> list[T]:
 def counts_cell(counts: Counts) -> Cell:
     """`(N runs, M failed)` count suffix for the by-benchmark and ranking lines.
     Warmup and failure counts appear only when nonzero."""
-    # TODO: Update
     parts: list[Span] = []
     if counts.warmups > 0:
-        parts.append(Span(f"{counts.warmups} warmup"))
+        parts.append(Span(f"{counts.warmups} warmup", "warmup"))
 
     if counts.runs > 0:
         parts.append(Span(f"{counts.runs} runs"))
+
+    if counts.iterations > 0:
+        parts.append(Span(f"{counts.iterations} iterations"))
+
+    if counts.outliers > 0:
+        parts.append(Span(f"{counts.outliers} outliers", "warning"))
 
     if counts.failures > 0:
         parts.append(Span(f"{counts.failures} failed", "failure"))
