@@ -8,4 +8,3 @@ def bench_version() -> str:
         return version("bench-framework")
     except PackageNotFoundError:
         return "<dev>"
-

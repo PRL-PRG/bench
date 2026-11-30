@@ -1,4 +1,5 @@
 """Builder DSL: the app, suite and benchmark builders and their defaults."""
+
 from __future__ import annotations
 
 from bench.builder.app import (

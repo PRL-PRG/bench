@@ -1,4 +1,5 @@
 """Runners: consume the planned benchmarks and produce a `Report`."""
+
 from __future__ import annotations
 
 from bench.runner.base import Runner

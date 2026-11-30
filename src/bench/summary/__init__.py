@@ -1,4 +1,5 @@
 """View models -> console output: the rendering half of the analysis layer."""
+
 from __future__ import annotations
 
 from bench.summary.base import (

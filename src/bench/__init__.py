@@ -4,6 +4,7 @@ Every public symbol of the package is re-exported here, so user code (and the
 examples) can stay on `from bench import ...` instead of reaching into
 submodules. `__all__` is grouped by the module each symbol is defined in.
 """
+
 from __future__ import annotations
 
 from bench.__main__ import main
