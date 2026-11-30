@@ -22,6 +22,7 @@ OUTLIER_THRESHOLD = 1.4826 * 10.0
 
 class OutlierDetection(BenchmarkViewStatistic):
     "Mark the found outlier samples. DOes not take into account warmup iterations."
+
     __slots__ = "threshold"
 
     def __init__(self, threshold: float = OUTLIER_THRESHOLD) -> None:
@@ -29,12 +30,10 @@ class OutlierDetection(BenchmarkViewStatistic):
 
     def apply_view(self, view: BenchmarkView) -> None:
         for subview in view.group_by(lambda s: s.sample.metric).values():
-            samples = [
-                s
-                for s in subview.get_samples()
-                if not s.sample.extra.get("warmup", False)
-            ]
-            is_outlier = self.get_mask([s.sample.value for s in samples])
+            samples = subview.get_samples().filter(
+                lambda s: not s.sample.extra.get("warmup", False)
+            )
+            is_outlier = self.get_mask(list(samples.values()))
 
             for sview, flag in zip(samples, is_outlier):
                 sview.add_sample_extra("outlier", flag)

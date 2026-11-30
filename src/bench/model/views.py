@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import abc
 import dataclasses
-from collections.abc import Callable, Hashable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, Self, overload
 
-from bench.model.benchmark import BenchmarkId
+from bench.model.benchmark import BenchmarkId, format_variant_pairs
 from bench.model.results import (
     Annotation,
     Execution,
@@ -92,13 +92,13 @@ class View(abc.ABC):
     @abc.abstractmethod
     def filter(self, pred: Callable[[SampleView], bool]) -> Self: ...
 
-    def get_samples(self) -> Sequence[SampleView]:
-        return list(self.__iter__())
+    def get_samples(self) -> SampleVector:
+        return SampleVector(list(self.__iter__()))
 
     def metrics(self, *metrics: str) -> Self:
         return self.filter(lambda s: s.sample.metric in metrics)
 
-    def group_by[K: Hashable](self, key: Callable[[SampleView], K]) -> dict[K, Self]:
+    def group_by[K: Hashable](self, key: Callable[[SampleView], K]) -> Mapping[K, Self]:
         # for each sample, get its key
         keys = {s._ref: key(s) for s in self.get_samples()}  # pyright: ignore[reportPrivateUsage]
         keys_refs = list(set(k for k in keys.values()))
@@ -222,6 +222,62 @@ class SampleView:
         self.patch.add_sample_extra(self._ref, key, value)
 
 
+@dataclass(frozen=True, slots=True)
+class SampleVector(View, Sequence[SampleView]):
+    "A view over multiple samples"
+
+    samples: Sequence[SampleView]
+
+    @overload
+    def __getitem__(self, index: int) -> SampleView: ...
+    @overload
+    def __getitem__(self, index: slice) -> SampleVector: ...
+    def __getitem__(self, index: int | slice) -> SampleView | SampleVector:
+        res = self.samples.__getitem__(index)
+        if isinstance(res, SampleView):
+            return res
+
+        return SampleVector(res)
+
+    def __len__(self) -> int:
+        return self.samples.__len__()
+
+    def count(self, value: Any) -> int:
+        return self.samples.count(value)
+
+    def __contains__(self, value: object) -> bool:
+        return self.samples.__contains__(value)
+
+    def __iter__(self) -> Iterator[SampleView]:
+        return self.samples.__iter__()
+
+    def __reversed__(self) -> Iterator[SampleView]:
+        return self.samples.__reversed__()
+
+    def filter(self, pred: Callable[[SampleView], bool]) -> Self:
+        return dataclasses.replace(self, samples=[s for s in self.samples if pred(s)])
+
+    def get_samples(self) -> SampleVector:
+        return self
+
+    def group_by[K: Hashable](self, key: Callable[[SampleView], K]) -> Mapping[K, Self]:
+        groupes = dict[K, list[SampleView]]()
+        for s in self:
+            groupes.setdefault(key(s), []).append(s)
+
+        return {
+            k: dataclasses.replace(
+                self,
+                samples=vs,
+            )
+            for k, vs in groupes.items()
+        }
+
+    def values(self) -> Iterable[float]:
+        for s in self.samples:
+            yield s.sample.value
+
+
 # ---------------------------------------------------------------------------
 # Constructors
 # ---------------------------------------------------------------------------
@@ -268,7 +324,7 @@ def execution_view(
         execution.suite,
         execution.benchmark,
         execution.variant,
-        execution.variant_label,
+        execution.variant_label or format_variant_pairs(execution.variant),
     )
 
     return ExecutionView(
