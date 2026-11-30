@@ -28,7 +28,6 @@ from bench.summary.by_metric import (
 from bench.summary.comparison import (
     ComparisonSummary,
     GeomeanComparisonSummary,
-    format_comparison,
 )
 from bench.summary.default import (
     DefaultSummary,
@@ -52,7 +51,6 @@ __all__ = [
     "counts_cell",
     "format_by_benchmark_metric",
     "format_by_metric",
-    "format_comparison",
     "format_failures",
     "mean_cells",
     "mean_cells_raw",

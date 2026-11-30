@@ -168,7 +168,6 @@ from bench.summary import (
     counts_cell,
     format_by_benchmark_metric,
     format_by_metric,
-    format_comparison,
     format_failures,
     mean_cells,
     mean_cells_raw,
@@ -330,7 +329,6 @@ __all__ = [
     "counts_cell",
     "range_runs_cells",
     "format_by_benchmark_metric",
-    "format_comparison",
     "format_by_metric",
     "format_failures",
 ]

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from bench.core.stats.alt.base import (
     is_outlier,
-    per_benchmark_counts,
     measured,
     metric_key,
+    per_benchmark_counts,
     to_stats,
 )
 from bench.core.stats.base import bench_key

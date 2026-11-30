@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from bench.core.stats.alt.base import (
-    per_benchmark_counts,
     measured,
     metric_key,
+    per_benchmark_counts,
     to_stats,
 )
 from bench.core.stats.by_metric import ByMetricBlock, ByMetricStats

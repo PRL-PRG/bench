@@ -33,7 +33,7 @@ from bench.core.stats.comparison import (
     _ref_key,  # pyright: ignore[reportPrivateUsage]
 )
 from bench.model.benchmark import BenchmarkId, Variant
-from bench.model.results import Report
+from bench.model.results import Direction, Report
 from bench.model.views import SampleVector, SampleView, report_view
 
 type ComparisonIssue = Literal[""]
@@ -41,53 +41,67 @@ type ComparisonIssue = Literal[""]
 
 @dataclass(frozen=True, slots=True)
 class ComparisonValue:
-    """Always value / reference"""
+    """Always value / reference, unless reciprocal"""
 
     number: float
     sigma: float
 
     def __truediv__(self, other: ComparisonValue) -> ComparisonValue:
-        """Quotient with first-order propagated sigma, assuming independent operands."""
+        if _undefined_value(self) or _undefined_value(other):
+            return ComparisonValue(1.0, 0.0)
+
         q = self.number / other.number
         rel_sq = (self.sigma / self.number) ** 2 + (other.sigma / other.number) ** 2
         return ComparisonValue(q, abs(q) * math.sqrt(rel_sq))
 
+    def reciprocal(self) -> ComparisonValue:
+        if _undefined_value(self):
+            return ComparisonValue(1.0, 0.0)
+        return ComparisonValue(1 / self.number, self.sigma / self.number**2)
+
     @staticmethod
     def geomean(values: Sequence[ComparisonValue]) -> ComparisonValue:
-        """Geometric mean with first-order propagated sigma, assuming independent values."""
+        if not values:
+            return ComparisonValue(1.0, 0.0)
+
         g = statistics.geometric_mean(v.number for v in values)
         rel = math.sqrt(sum((v.sigma / v.number) ** 2 for v in values)) / len(values)
         return ComparisonValue(g, g * rel)
 
 
+def _undefined_value(value: ComparisonValue) -> bool:
+    return value.number == 0 or math.isnan(value.number)
+
+
 @dataclass(frozen=True, slots=True)
-class ComparisonKey:
+class ComparisonGroupingKey:
     "The key for both the grouping and the comparison"
 
     benchmark: str | None
     suite: str | None
     axes: Variant
     metric: str
+    metric_direction: Direction
 
 
 @dataclass(frozen=True, slots=True)
 class ComparisonEntry2:
     value: ComparisonValue
-    target: ComparisonKey
+    target: Variant
     counts: Counts | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class ComparisonGroups:
-    key: ComparisonKey
-    subject: ComparisonKey
+class ComparisonGroup:
+    grouped_by: ComparisonGroupingKey
+    reference: Variant
     entries: list[ComparisonEntry2]
 
 
 @dataclass(frozen=True, slots=True)
 class ComparisonStats2:
-    blocks: Sequence[ComparisonGroups | ComparisonIssue] = field(
-        default_factory=list[ComparisonGroups | ComparisonIssue]
+    blocks: Sequence[ComparisonGroup | ComparisonIssue] = field(
+        default_factory=list[ComparisonGroup | ComparisonIssue]
     )
 
 
@@ -173,30 +187,23 @@ def compute_comparison(
     if any(ax in grouping_axes for ax in compare_axes):
         raise ValueError("grouping_axes and compare_axes need to be disjoint")
 
-    def make_grouping_key(sample: SampleView) -> ComparisonKey:
+    def make_grouping_key(sample: SampleView) -> ComparisonGroupingKey:
         v = _varaint_extract_axes(sample.benchmark_id.variant, grouping_axes)
 
-        return ComparisonKey(
+        return ComparisonGroupingKey(
             benchmark=sample.benchmark_id.benchmark if group_by_benchmark else None,
             suite=sample.benchmark_id.suite
             if group_by_suite or group_by_benchmark
             else None,
             axes=v,
             metric=sample.sample.metric,
+            metric_direction=sample.sample.direction,
         )
 
-    def make_comparison_key(sample: SampleView) -> ComparisonKey:
-        v = _varaint_extract_axes(sample.benchmark_id.variant, compare_axes)
+    def make_comparison_key(sample: SampleView) -> Variant:
+        return _varaint_extract_axes(sample.benchmark_id.variant, compare_axes)
 
-        return ComparisonKey(
-            # Never compare across benchmark & suite
-            benchmark=None,
-            suite=None,
-            axes=v,
-            metric=sample.sample.metric,
-        )
-
-    def make_folded_key(sample: SampleView) -> ComparisonKey:
+    def make_folded_key(sample: SampleView) -> ComparisonGroupingKey:
         v = Variant.of(
             {
                 k: v
@@ -205,11 +212,12 @@ def compute_comparison(
             }
         )
 
-        return ComparisonKey(
+        return ComparisonGroupingKey(
             benchmark=sample.benchmark_id.benchmark,
             suite=sample.benchmark_id.suite,
             axes=v,
             metric=sample.sample.metric,
+            metric_direction=sample.sample.direction,
         )
 
     if ref is not None and len(ref) != len(compare_axes):
@@ -222,16 +230,18 @@ def compute_comparison(
     else:
         ref_dict = None
 
-    blocks = list[ComparisonGroups]()
+    blocks = list[ComparisonGroup]()
 
     # One group in which comparisons will be done
-    for key, group_samples in samples.group_by(make_grouping_key).items():
+    for group_key, group_samples in samples.group_by(make_grouping_key).items():
         # compare_axes -> fold_axes -> aggregated samples
         cells = {
             comp_key: {
                 fold_key: ComparisonValue(
                     aggregate_function(fold_values),
-                    statistics.stdev(fold_values.values()) if fold_values else 0,
+                    statistics.stdev(fold_values.values())
+                    if len(fold_values) < 2
+                    else 0,
                 )
                 for fold_key, fold_values in comp_values.group_by(
                     make_folded_key
@@ -251,10 +261,10 @@ def compute_comparison(
         # Try to find ref in comparison_groups
         if ref_dict is not None:
             found_refs = [
-                k
-                for k in cells
+                variant
+                for variant in cells
                 if all(
-                    ax not in ref_dict or ref_dict[ax] == ax_v for ax, ax_v in k.axes
+                    ax not in ref_dict or ref_dict[ax] == ax_v for ax, ax_v in variant
                 )
             ]
             if len(found_refs) > 1:
@@ -272,8 +282,8 @@ def compute_comparison(
 
         ref_values = cells.pop(ref_key)
 
+        # Fold over the fold values
         entries = list[ComparisonEntry2]()
-
         for comp_key, folds in cells.items():
             compared = [
                 fold_value / ref_values[fold_key]
@@ -281,12 +291,17 @@ def compute_comparison(
                 if fold_key in ref_values
             ]
 
-            if compared:
-                entries.append(
-                    ComparisonEntry2(ComparisonValue.geomean(compared), comp_key)
-                )
+            entries.append(
+                ComparisonEntry2(ComparisonValue.geomean(compared), comp_key)
+            )
 
-        blocks.append(ComparisonGroups(key=key, subject=ref_key, entries=entries))
+        blocks.append(
+            ComparisonGroup(
+                grouped_by=group_key,
+                reference=ref_key,
+                entries=entries,
+            )
+        )
 
     return ComparisonStats2(blocks)
 
