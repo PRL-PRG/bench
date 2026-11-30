@@ -21,12 +21,10 @@ from bench.console.styling import (
     num,
 )
 from bench.core.stats import (
-    BenchKey,
     Counts,
     Scale,
-    Stat,
-    scale_unit,
 )
+from bench.core.stats.base import BenchKey, Stat, scale_unit
 from bench.model.benchmark import Variant, format_benchmark
 from bench.model.results import Execution, Report, Sample
 

@@ -14,10 +14,9 @@ from bench.console.styling import (
 from bench.core.stats import (
     ByMetricBlock,
     ByMetricStats,
-    bench_key,
     compute_by_metric,
-    scale_unit,
 )
+from bench.core.stats.base import bench_key, scale_unit
 from bench.model.results import Report
 from bench.summary.base import (
     MEAN_HEADER_LONG,

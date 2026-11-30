@@ -3,24 +3,10 @@
 from __future__ import annotations
 
 from bench.core.stats.base import (
-    BenchKey,
     Counts,
-    MetricKey,
     Ratio,
     Scale,
-    Stat,
-    StatType,
-    bench_key,
-    geomean_ratio,
-    is_outlier,
-    is_warmup,
-    measured,
     merge_reports,
-    metric_key,
-    per_benchmark_counts,
-    scale_unit,
-    stat_type,
-    to_stats,
 )
 from bench.core.stats.by_benchmark_metric import (
     ByBenchmarkMetricBlock,
@@ -56,23 +42,9 @@ from bench.core.stats.views.outlier import OutlierDetection
 
 __all__ = [
     # bench.core.stats.base
-    "MetricKey",
-    "BenchKey",
-    "StatType",
-    "Stat",
     "Scale",
     "Counts",
     "Ratio",
-    "bench_key",
-    "metric_key",
-    "stat_type",
-    "is_outlier",
-    "is_warmup",
-    "to_stats",
-    "measured",
-    "per_benchmark_counts",
-    "geomean_ratio",
-    "scale_unit",
     "merge_reports",
     # bench.core.stats.by_benchmark_metric
     "compute_by_benchmark_metric",
