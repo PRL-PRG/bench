@@ -45,21 +45,23 @@ class _ByMetricSummaryInner(Summary):
     def __call__(self, report: Report) -> Group:
         return format_by_metric(
             compute_by_metric(report),
-            Styling.PLAIN,
+            Styling.RICH,
             precision=self._precision,
         )
 
 
 def format_by_metric(
-    model: ByMetricStats, styling: Styling = Styling.PLAIN, precision: int = 2
+    model: ByMetricStats, styling: Styling = Styling.RICH, precision: int = 2
 ) -> Group:
     return join_blocks([_by_metric_block(b, styling, precision) for b in model.blocks])
 
 
 def _by_metric_block(block: ByMetricBlock, styling: Styling, precision: int) -> Table:
+    axes = sorted({ax for r in block.rows for ax, _ in r.benchmark_id.variant})
+
     headers = [
         Cell(Span(block.metric, "metric")),
-        Cell(Span("")),  # Variant
+        *[Cell(Span(ax)) for ax in axes],  # Variants
         *MEAN_HEADER_LONG,
         Cell(Span("")),  # Count
     ]
@@ -67,7 +69,7 @@ def _by_metric_block(block: ByMetricBlock, styling: Styling, precision: int) -> 
     cells = [
         [
             Cell(Span(f"{row.benchmark_id.suite}/{row.benchmark_id.benchmark}")),
-            Cell(Span(row.benchmark_id.variant_label, "name")),
+            *[Cell(Span(row.benchmark_id.variant.get(ax, ""), "name")) for ax in axes],
             *mean_cells(
                 row.stat,
                 scale_unit(row.stat.mean, block.unit),
