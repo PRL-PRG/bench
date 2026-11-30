@@ -241,9 +241,9 @@ def _comparison_value_cell(
 def _comparison_issue(i: ComparisonIssue, styling: Styling) -> str:
     match i.issue:
         case "multiple matching refs":
-            why = "No reference matched"
-        case "no matching refs":
             why = "Multiple references matched; picking the first one"
+        case "no matching refs":
+            why = "No reference matched"
         case "single sample":
             why = "Only a single sample observed"
 
