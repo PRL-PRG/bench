@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import Literal
 
 from rich.console import Group
+from rich.markup import escape as markup_escape
 
 from bench.console.styling import (
     INDENT,
@@ -25,12 +26,10 @@ from bench.core.stats.alt.comparison import (
     ComparisonStats2,
     compute_comparison,
 )
-from bench.model.benchmark import format_variant_pairs
-from bench.model.results import Report
+from bench.model.benchmark import Variant, format_variant_pairs
+from bench.model.results import Direction, Report
 from bench.model.views import SampleVector
-from bench.summary.base import (
-    Summary,
-)
+from bench.summary.base import Summary
 
 type Orientation = Literal["better_than_ref", "worse_than_ref", "flip"]
 """How to orient the values
@@ -53,7 +52,7 @@ class ComparisonSummary2:
             statistics.mean(sw.values())
         ),
         ref: Sequence[str] | None = None,
-        round: int | None = None,
+        round: int | None = 2,
         orientation: Orientation = "flip",
     ):
         self.metrics = metrics
@@ -183,18 +182,22 @@ def format_comparison2(
 #     )
 
 
+def _format_axes(v: Variant) -> str:
+    return v.pairs[0][1] if len(v) == 1 else format_variant_pairs(v)
+
+
 def _comparison_group(
     group: ComparisonGroup,
     styling: Styling,
     round: int | None,
     orientation: Orientation,
 ) -> Group:
-    header = _comparison_header(group.grouped_by, styling)
+    header = _comparison_header(group.grouped_by, group.reference, styling)
 
     subject = styling.collapse_cell(
         Cell(
             Span(" " * INDENT),
-            Span(format_variant_pairs(group.reference), "name"),
+            Span(_format_axes(group.reference), "name"),
             Span(" was"),
         )
     )
@@ -202,7 +205,12 @@ def _comparison_group(
     comparison = Group(
         *(
             styling.collapse_cell(
-                _comparison_value_cell(entry, round=round, orientation=orientation)
+                _comparison_value_cell(
+                    entry,
+                    group.grouped_by.metric_direction,
+                    round=round,
+                    orientation=orientation,
+                )
             )
             for entry in group.entries
         )
@@ -211,22 +219,34 @@ def _comparison_group(
     return Group(header, subject, indented(comparison))
 
 
-def _comparison_header(key: ComparisonGroupingKey, styling: Styling) -> str:
-    title = [Span("Comparison", "label")]
+def _comparison_header(
+    key: ComparisonGroupingKey, reference: Variant, styling: Styling
+) -> str:
+    title = [
+        Span("Comparison - ", "label"),
+    ]
+
+    title.append(Span(", ".join(k for k, _ in reference), "label"))
+
+    if key.suite is not None:
+        title.append(Span(" - ", "label"))
+        if key.benchmark is not None:
+            title.append(Span(f"{key.suite}/{key.benchmark}", "label"))
+        else:
+            title.append(Span(f"{key.suite}", "label"))
 
     if key.axes:
+        if key.suite is not None or key.benchmark is not None:
+            title.append(Span(", ", "label"))
+        else:
+            title.append(Span(" - ", "label"))
+
         title.append(
             Span(
-                f" - {format_variant_pairs(key.axes)}",
+                f"{markup_escape(format_variant_pairs(key.axes))}",
                 "label",
             )
         )
-
-    if key.suite is not None:
-        if key.benchmark is not None:
-            title.append(Span(f" - {key.suite}/{key.benchmark}", "label"))
-        else:
-            title.append(Span(f" - {key.suite}", "label"))
 
     return styling.collapse_cell(
         Cell(
@@ -240,22 +260,24 @@ def _comparison_header(key: ComparisonGroupingKey, styling: Styling) -> str:
 
 def _comparison_value_cell(
     entry: ComparisonEntry2,
+    direction: Direction,
     *,
     round: int | None,
     orientation: Orientation,
 ) -> Cell:
-    id = format_variant_pairs(entry.target)
+    id = _format_axes(entry.target)
 
     # TODO: Counts, to its own cell
 
     value = entry.value
 
     if value.number == 1.0:
-        return Cell(Span("same as "), Span(id, "name"))
+        return Cell(Span("same as ", "better"), Span(id, "name"))
 
-    if round is not None and num(value.number, round) == num(1.0, round):
-        return Cell(Span("about the same as "), Span(id, "name"))
+    if num(value.number, round) == num(1.0, round):
+        return Cell(Span("about the same as ", "better"), Span(id, "name"))
 
+    word: Literal["worse", "better"]
     match orientation:
         case "flip":
             if value.number < 1:
@@ -270,10 +292,17 @@ def _comparison_value_cell(
         case "worse_than_ref":
             word = "worse"
 
+    # Flip for higher is better metrics
+    if direction == "higher better":
+        if word == "better":
+            word = "worse"
+        else:
+            word = "better"
+
     return Cell(
-        Span(num(value.number, round or 2), "value"),
+        Span(num(value.number, round), "value"),
         *(
-            [Span(" ± "), Span(num(value.sigma, round or 2), "adjustment")]
+            [Span(" ± "), Span(num(value.sigma, round), "adjustment")]
             if value.sigma > 0
             else []
         ),

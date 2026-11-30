@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections.abc import Callable, Hashable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 from bench.core.stats.alt.base import (
@@ -100,9 +100,7 @@ class ComparisonGroup:
 
 @dataclass(frozen=True, slots=True)
 class ComparisonStats2:
-    blocks: Sequence[ComparisonGroup | ComparisonIssue] = field(
-        default_factory=list[ComparisonGroup | ComparisonIssue]
-    )
+    blocks: Sequence[ComparisonGroup | ComparisonIssue]
 
 
 def _varaint_extract_axes(variant: Variant, axes: Sequence[str]) -> Variant:
@@ -167,9 +165,9 @@ def compute_comparison(
     `grouping_axes` - Samples with different values in these axes will not be compared across each
     other.
 
-    `group_by_suite` - If false, samples across suites will be aggregated.
+    `group_by_suite` - If true, also group by suite.
 
-    `group_by_benchmark` - If false, samples across benchmarks will be aggregated (implies `group_by_suite`).
+    `group_by_benchmark` - If true, also group by benchmark (implies `group_by_suite`).
 
     `aggregate_function` - How to aggregate multiple samples withing one cell.
 
@@ -240,7 +238,7 @@ def compute_comparison(
                 fold_key: ComparisonValue(
                     aggregate_function(fold_values),
                     statistics.stdev(fold_values.values())
-                    if len(fold_values) < 2
+                    if len(fold_values) >= 2
                     else 0,
                 )
                 for fold_key, fold_values in comp_values.group_by(
@@ -291,9 +289,10 @@ def compute_comparison(
                 if fold_key in ref_values
             ]
 
-            entries.append(
-                ComparisonEntry2(ComparisonValue.geomean(compared), comp_key)
-            )
+            if compared:
+                entries.append(
+                    ComparisonEntry2(ComparisonValue.geomean(compared), comp_key)
+                )
 
         blocks.append(
             ComparisonGroup(
