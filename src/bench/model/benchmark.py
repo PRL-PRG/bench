@@ -83,7 +83,7 @@ class Variant:
 
         raise KeyError(dim)
 
-    def get(self, dim: str, default: str | None = None) -> str | None:
+    def get[T : str | None](self, dim: str, default: T = None) -> str | T:
         for k, v in self.pairs:
             if k == dim:
                 return v

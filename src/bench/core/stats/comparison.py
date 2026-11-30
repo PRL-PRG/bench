@@ -5,16 +5,14 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from bench.core.stats.base import Counts, measured
+from bench.core.stats.base import Counts, measured, per_benchmark_counts
 from bench.model.benchmark import Variant
 from bench.model.results import Direction, Report
 from bench.model.views import SampleVector, SampleView, report_view
-
-type ComparisonIssue = Literal[""]
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,16 +62,26 @@ class ComparisonGroupingKey:
 
 @dataclass(frozen=True, slots=True)
 class ComparisonEntry:
-    value: ComparisonValue
+    "One ratio, keyed by the compare_axes"
+
     target: Variant
-    counts: Counts | None = None
+    value: ComparisonValue
+    counts: Counts
 
 
 @dataclass(frozen=True, slots=True)
 class ComparisonGroup:
+    "One group of in between each other compared stats"
+
     grouped_by: ComparisonGroupingKey
     reference: Variant
     entries: list[ComparisonEntry]
+
+
+@dataclass(frozen=True, slots=True)
+class ComparisonIssue:
+    grouped_by: ComparisonGroupingKey
+    issue: Literal["single sample", "multiple matching refs", "no matching refs"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +93,44 @@ def _varaint_extract_axes(
     variant: Variant, is_extracted: Callable[[str], bool]
 ) -> Variant:
     return Variant.of({k: v for k, v in variant if is_extracted(k)})
+
+
+@dataclass(frozen=True, slots=True)
+class _Cell:
+    value: ComparisonValue
+    counts: Counts
+
+
+def _best_performer(
+    cells: Mapping[Variant, Mapping[ComparisonGroupingKey, _Cell]],
+    direction: Direction,
+) -> Variant | None:
+    """The comparison key that performs best on the cells it shares with the
+    best-covered key, or None when nothing can be ranked."""
+    if direction == "uncomparable" or not cells:
+        return None
+
+    # Scoring every key against one common pivot keeps the scores comparable;
+    # the best-covered pivot pairs with the most cells.
+    pivot_key = max(cells, key=lambda k: len(cells[k]))
+    pivot = cells[pivot_key]
+
+    scores: dict[Variant, float] = {pivot_key: 1.0}
+    for key, folds in cells.items():
+        if key == pivot_key:
+            continue
+        ratios = [
+            cell.value / pivot[fold].value
+            for fold, cell in folds.items()
+            if fold in pivot
+        ]
+        # A key sharing no cell with the pivot cannot be ranked; geomean([])
+        # would read as a neutral 1.0
+        if ratios:
+            scores[key] = ComparisonValue.geomean(ratios).number
+
+    pick = min if direction == "lower better" else max
+    return pick(scores, key=scores.__getitem__)
 
 
 # TODO: Maybe pick if iterations should be collected or aggregated
@@ -158,8 +204,8 @@ def compute_comparison(
     reference.
     """
     view = report_view(report)
+    cnt = per_benchmark_counts(view)
 
-    # TODO: Counts
     samples = measured(view).get_samples()
     if metrics is not None:
         samples = samples.filter(lambda s: s.sample.metric in metrics)
@@ -211,6 +257,18 @@ def compute_comparison(
             metric_direction=sample.sample.direction,
         )
 
+    def do_fold_values(values: SampleVector) -> _Cell:
+        value = ComparisonValue(
+            aggregate_function(values),
+            statistics.stdev(values.values()) if len(values) >= 2 else 0,
+        )
+
+        counts = Counts()
+        for key in values.group_by(lambda s: s.benchmark_id):
+            counts += cnt[key]
+
+        return _Cell(value, counts)
+
     if ref is not None and compare_axes is not None and len(ref) != len(compare_axes):
         raise ValueError(
             "The reference length does not correspond to length of compare axes"
@@ -221,19 +279,14 @@ def compute_comparison(
     else:
         ref_dict = None
 
-    blocks = list[ComparisonGroup]()
+    blocks = list[ComparisonGroup | ComparisonIssue]()
 
     # One group in which comparisons will be done
     for group_key, group_samples in samples.group_by(make_grouping_key).items():
         # compare_axes -> fold_axes -> aggregated samples
         cells = {
             comp_key: {
-                fold_key: ComparisonValue(
-                    aggregate_function(fold_values),
-                    statistics.stdev(fold_values.values())
-                    if len(fold_values) >= 2
-                    else 0,
-                )
+                fold_key: do_fold_values(fold_values)
                 for fold_key, fold_values in comp_values.group_by(
                     make_folded_key
                 ).items()
@@ -244,7 +297,7 @@ def compute_comparison(
         }
 
         if len(cells) <= 1:
-            # TODO: Notice about a one-sample group
+            blocks.append(ComparisonIssue(group_key, "single sample"))
             continue
 
         ref_key = None
@@ -259,32 +312,41 @@ def compute_comparison(
                 )
             ]
             if len(found_refs) > 1:
-                ...  # TODO: Raise warning
+                blocks.append(ComparisonIssue(group_key, "multiple matching refs"))
 
             if found_refs:
                 ref_key = found_refs[0]
             else:
-                ...  # TODO: Raise warning
+                blocks.append(ComparisonIssue(group_key, "no matching refs"))
 
         if ref_key is None:
-            # A group lacking `ref` falls back to its first item, like with no `ref`.
-            # TODO: Fall back to the best performer
-            ref_key = next(iter(cells.keys()))
+            # A group lacking `ref` falls back to its best performer, like with no
+            # `ref`; to its first item when nothing can be ranked.
+            # Not `or`: an empty Variant is falsy but a valid key
+            ref_key = _best_performer(cells, group_key.metric_direction)
+            if ref_key is None:
+                ref_key = next(iter(cells.keys()))
 
-        ref_values = cells.pop(ref_key)
+        ref_values = {k: v.value for k, v in cells.pop(ref_key).items()}
 
         # Fold over the fold values
         entries = list[ComparisonEntry]()
         for comp_key, folds in cells.items():
-            compared = [
-                fold_value / ref_values[fold_key]
-                for fold_key, fold_value in folds.items()
-                if fold_key in ref_values
-            ]
+            compared = list[ComparisonValue]()
+            sum_counts = Counts()
+
+            for fold_key, fold_value in folds.items():
+                if fold_key in ref_values:
+                    compared.append(fold_value.value / ref_values[fold_key])
+                    sum_counts += fold_value.counts
 
             if compared:
                 entries.append(
-                    ComparisonEntry(ComparisonValue.geomean(compared), comp_key)
+                    ComparisonEntry(
+                        comp_key,
+                        ComparisonValue.geomean(compared),
+                        sum_counts,
+                    )
                 )
 
         blocks.append(

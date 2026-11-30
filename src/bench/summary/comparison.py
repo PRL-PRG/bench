@@ -12,6 +12,7 @@ from bench.console.styling import (
     Cell,
     Span,
     Styling,
+    compose_table,
     indented,
     join_blocks,
     num,
@@ -23,10 +24,11 @@ from bench.core.stats import (
     ComparisonStats,
     compute_comparison,
 )
+from bench.core.stats.comparison import ComparisonIssue
 from bench.model.benchmark import Variant, format_variant_pairs
 from bench.model.results import Direction, Report
 from bench.model.views import SampleVector
-from bench.summary.base import Summary
+from bench.summary.base import Summary, counts_cell
 
 type Orientation = Literal["better_than_ref", "worse_than_ref", "flip"]
 """How to orient the values
@@ -97,8 +99,9 @@ def format_comparison(
                 round=round,
                 orientation=orientation,
             )
-            for b in model.blocks
             if isinstance(b, ComparisonGroup)
+            else _comparison_issue(b, styling)
+            for b in model.blocks
         ],
     )
 
@@ -123,41 +126,44 @@ def _comparison_group(
         )
     )
 
-    comparison = Group(
-        *(
-            styling.collapse_cell(
-                _comparison_value_cell(
-                    entry,
-                    group.grouped_by.metric_direction,
-                    round=round,
-                    orientation=orientation,
-                )
-            )
-            for entry in group.entries
-        )
-    )
+    cells = [
+        [
+            _comparison_value_cell(
+                entry,
+                group.grouped_by.metric_direction,
+                round=round,
+                orientation=orientation,
+            ),
+            counts_cell(entry.counts),
+        ]
+        for entry in group.entries
+    ]
 
-    return Group(header, subject, indented(comparison))
+    table = compose_table(styling, cells, gap=1, ncols=2)
+
+    return Group(header, subject, indented(table))
 
 
 def _comparison_header(
     key: ComparisonGroupingKey, reference: Variant, styling: Styling
 ) -> str:
     title = [
-        Span("Comparison - ", "label"),
+        Span("Comparison", "label"),
     ]
 
-    title.append(Span(", ".join(k for k, _ in reference), "label"))
+    if reference:
+        title.append(Span(" - "))
+        title.append(Span(", ".join(k for k, _ in reference), "label"))
 
     if key.suite is not None:
         title.append(Span(" - ", "label"))
+
+        title.append(Span(f"{key.suite}", "label"))
         if key.benchmark is not None:
-            title.append(Span(f"{key.suite}/{key.benchmark}", "label"))
-        else:
-            title.append(Span(f"{key.suite}", "label"))
+            title.append(Span(f"/{key.benchmark}", "label"))
 
     if key.axes:
-        if key.suite is not None or key.benchmark is not None:
+        if key.suite is not None:
             title.append(Span(", ", "label"))
         else:
             title.append(Span(" - ", "label"))
@@ -187,8 +193,6 @@ def _comparison_value_cell(
     orientation: Orientation,
 ) -> Cell:
     id = _format_axes(entry.target)
-
-    # TODO: Counts, to its own cell
 
     value = entry.value
 
@@ -231,4 +235,21 @@ def _comparison_value_cell(
         Span(word, word),
         Span(" than "),
         Span(id, "name"),
+    )
+
+
+def _comparison_issue(i: ComparisonIssue, styling: Styling) -> str:
+    match i.issue:
+        case "multiple matching refs":
+            why = "No reference matched"
+        case "no matching refs":
+            why = "Multiple references matched; picking the first one"
+        case "single sample":
+            why = "Only a single sample observed"
+
+    return _comparison_header(i.grouped_by, Variant(), styling) + styling.collapse_cell(
+        Cell(
+            Span(" "),
+            Span(f"({why})", "warning"),
+        )
     )

@@ -47,11 +47,11 @@ class Stat:
 class Counts:
     """How many runs a variant contributed."""
 
-    runs: int
-    iterations: int
-    failures: int
-    warmups: int
-    outliers: int
+    runs: int = 0
+    iterations: int = 0
+    failures: int = 0
+    warmups: int = 0
+    outliers: int = 0
 
     def __add__(self, other: Counts) -> Counts:
         return Counts(
