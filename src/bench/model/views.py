@@ -24,18 +24,18 @@ from bench.model.results import (
 
 
 @dataclass(frozen=True, slots=True)
-class _ExecutionRef:
+class ExecutionRef:
     execution: int
 
 
 @dataclass(frozen=True, slots=True)
-class _IterationRef:
+class IterationRef:
     execution: int
     iteration: int
 
 
 @dataclass(frozen=True, slots=True)
-class _SampleRef:
+class SampleRef:
     execution: int
     iteration: int | None
     "If `None`, it is a process sample"
@@ -55,9 +55,9 @@ class Patch:
     """Annotations keyed by ref, applied to a Report by `bake`. Later writes
     to the same key win."""
 
-    sample_extra: dict[_SampleRef, _MutableAnnotation]
-    iteration_stats: dict[_IterationRef, _MutableAnnotation]
-    execution_stats: dict[_ExecutionRef, _MutableAnnotation]
+    sample_extra: dict[SampleRef, _MutableAnnotation]
+    iteration_stats: dict[IterationRef, _MutableAnnotation]
+    execution_stats: dict[ExecutionRef, _MutableAnnotation]
     # TODO: Unused collection for now
     report_stats: _MutableAnnotation
 
@@ -67,13 +67,13 @@ class Patch:
         self.execution_stats = dict()
         self.report_stats = dict()
 
-    def add_sample_extra(self, ref: _SampleRef, key: str, value: Any) -> None:
+    def add_sample_extra(self, ref: SampleRef, key: str, value: Any) -> None:
         self.sample_extra.setdefault(ref, {})[key] = value
 
-    def add_iteration_stat(self, ref: _IterationRef, key: str, value: Any) -> None:
+    def add_iteration_stat(self, ref: IterationRef, key: str, value: Any) -> None:
         self.iteration_stats.setdefault(ref, {})[key] = value
 
-    def add_execution_stat(self, ref: _ExecutionRef, key: str, value: Any) -> None:
+    def add_execution_stat(self, ref: ExecutionRef, key: str, value: Any) -> None:
         self.execution_stats.setdefault(ref, {})[key] = value
 
     def add_report_stat(self, key: str, value: Any) -> None:
@@ -100,12 +100,9 @@ class View(abc.ABC):
 
     def group_by[K: Hashable](self, key: Callable[[SampleView], K]) -> Mapping[K, Self]:
         # for each sample, get its key
-        keys = {s._ref: key(s) for s in self.get_samples()}  # pyright: ignore[reportPrivateUsage]
+        keys = {s.ref: key(s) for s in self.get_samples()}
         keys_refs = list(set(k for k in keys.values()))
-        return {
-            k: self.filter(lambda sample: keys[sample._ref] == k)  # pyright: ignore[reportPrivateUsage]
-            for k in keys_refs
-        }
+        return {k: self.filter(lambda sample: keys[sample.ref] == k) for k in keys_refs}
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,17 +161,17 @@ class ExecutionView(View):
     "A view over a single execution"
 
     patch: Patch
-    _ref: _ExecutionRef
+    ref: ExecutionRef
     execution: Execution
     iterations: Sequence[IterationView]
     process_samples: Sequence[SampleView]
     stats: Annotation
 
     def get(self) -> Execution:
-        return _apply_execution(self.patch, self._ref.execution, self.execution)
+        return _apply_execution(self.patch, self.ref.execution, self.execution)
 
     def add_execution_stat(self, key: str, value: Any) -> None:
-        self.patch.add_execution_stat(self._ref, key, value)
+        self.patch.add_execution_stat(self.ref, key, value)
 
     def __iter__(self) -> Iterator[SampleView]:
         for it in self.iterations:
@@ -195,12 +192,12 @@ class IterationView(View):
     "A view over a whole iteration"
 
     patch: Patch
-    _ref: _IterationRef
+    ref: IterationRef
     samples: Sequence[SampleView]
     stats: Annotation
 
     def add_iteration_stat(self, key: str, value: Any) -> None:
-        self.patch.add_iteration_stat(self._ref, key, value)
+        self.patch.add_iteration_stat(self.ref, key, value)
 
     def __iter__(self) -> Iterator[SampleView]:
         yield from self.samples
@@ -214,12 +211,12 @@ class SampleView:
     "A view on a single sample"
 
     patch: Patch
-    _ref: _SampleRef
+    ref: SampleRef
     sample: Sample
     benchmark_id: BenchmarkId
 
     def add_sample_extra(self, key: str, value: Any) -> None:
-        self.patch.add_sample_extra(self._ref, key, value)
+        self.patch.add_sample_extra(self.ref, key, value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,7 +326,7 @@ def execution_view(
 
     return ExecutionView(
         patch,
-        _ExecutionRef(execution_idx),
+        ExecutionRef(execution_idx),
         execution,
         [
             _iteration_view(
@@ -369,7 +366,7 @@ def _iteration_view(
     stats = {**stats, **iteration.stats}
     return IterationView(
         patch,
-        _IterationRef(
+        IterationRef(
             execution=execution,
             iteration=iteration_idx,
         ),
@@ -399,7 +396,7 @@ def _sample_view(
 ) -> SampleView:
     return SampleView(
         patch,
-        _SampleRef(
+        SampleRef(
             execution=execution,
             iteration=sample.iteration,
             position=position,
@@ -418,34 +415,34 @@ def _sample_view(
 
 
 def _apply_execution(patch: Patch, idx: int, ex: Execution) -> Execution:
-    stats = patch.execution_stats.get(_ExecutionRef(idx), {})
+    stats = patch.execution_stats.get(ExecutionRef(idx), {})
     return dataclasses.replace(
         ex,
         iterations=[
-            _apply_iteration(patch, _IterationRef(idx, it_idx), it)
+            _apply_iteration(patch, IterationRef(idx, it_idx), it)
             for it_idx, it in enumerate(ex.iterations)
         ],
         process_samples=[
-            _apply_sample(patch, _SampleRef(idx, None, pos), s)
+            _apply_sample(patch, SampleRef(idx, None, pos), s)
             for pos, s in enumerate(ex.process_samples)
         ],
         stats={**ex.stats, **stats},
     )
 
 
-def _apply_sample(patch: Patch, ref: _SampleRef, sample: Sample) -> Sample:
+def _apply_sample(patch: Patch, ref: SampleRef, sample: Sample) -> Sample:
     extra = patch.sample_extra.get(ref)
     if extra is None:
         return sample
     return dataclasses.replace(sample, extra={**sample.extra, **extra})
 
 
-def _apply_iteration(patch: Patch, ref: _IterationRef, it: Iteration) -> Iteration:
+def _apply_iteration(patch: Patch, ref: IterationRef, it: Iteration) -> Iteration:
     stats = patch.iteration_stats.get(ref, {})
     return dataclasses.replace(
         it,
         samples=[
-            _apply_sample(patch, _SampleRef(ref.execution, ref.iteration, pos), s)
+            _apply_sample(patch, SampleRef(ref.execution, ref.iteration, pos), s)
             for pos, s in enumerate(it.samples)
         ],
         stats={**it.stats, **stats},
