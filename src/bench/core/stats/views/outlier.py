@@ -21,7 +21,7 @@ OUTLIER_THRESHOLD = 1.4826 * 10.0
 
 
 class OutlierDetection(BenchmarkViewStatistic):
-    "Mark the found outlier samples. DOes not take into account warmup iterations."
+    "Mark the found outlier samples. Does not take into account warmup iterations."
 
     __slots__ = "threshold"
 
