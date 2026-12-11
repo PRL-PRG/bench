@@ -37,6 +37,7 @@ jobs:
     name: Bump version
     needs: check
     runs-on: ubuntu-latest
+    environment: push-access
     permissions:
       contents: write # push the release commit and tag
     outputs:
@@ -44,6 +45,8 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ssh-key: ${{ secrets.RELEASE_SSH_KEY }}
 
       - uses: astral-sh/setup-uv@v6
 
