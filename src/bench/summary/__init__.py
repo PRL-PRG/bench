@@ -10,12 +10,10 @@ from bench.summary.base import (
     MetricFilterSummary,
     SuiteFilterSummary,
     Summary,
-    bench_label,
     counts_cell,
     mean_cells,
     mean_cells_raw,
     range_runs_cells,
-    stat_line,
 )
 from bench.summary.by_benchmark_metric import (
     ByBenchmarkMetricSummary,
@@ -27,8 +25,6 @@ from bench.summary.by_metric import (
 )
 from bench.summary.comparison import (
     ComparisonSummary,
-    GeomeanComparisonSummary,
-    format_comparison,
 )
 from bench.summary.default import (
     DefaultSummary,
@@ -41,21 +37,17 @@ __all__ = [
     "ComparisonSummary",
     "CompositeSummary",
     "DefaultSummary",
-    "GeomeanComparisonSummary",
     "MEAN_HEADER_LONG",
     "MEAN_HEADER_SHORT",
     "MIN_MAX_HEADER",
     "MetricFilterSummary",
     "SuiteFilterSummary",
     "Summary",
-    "bench_label",
     "counts_cell",
     "format_by_benchmark_metric",
     "format_by_metric",
-    "format_comparison",
     "format_failures",
     "mean_cells",
     "mean_cells_raw",
     "range_runs_cells",
-    "stat_line",
 ]

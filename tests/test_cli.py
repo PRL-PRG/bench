@@ -381,12 +381,12 @@ def test_script_show_replays_through_configured_summary(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     # `./my-bench show r.json` renders a saved report with the script's own
-    # configured summary (here a GeomeanComparisonSummary), running nothing. The
-    # summary has no console of its own any more - the app prints it - so this
-    # reads the real one.
+    # configured summary (here a ComparisonSummary over one axis), running
+    # nothing. The summary has no console of its own any more - the app prints
+    # it - so this reads the real one.
     from bench import (
         ByBenchmarkMetricSummary,
-        GeomeanComparisonSummary,
+        ComparisonSummary,
         Time,
     )
 
@@ -403,11 +403,11 @@ def test_script_show_replays_through_configured_summary(
     bench_app().add(s).run_cli(["--no-progress", "--json", str(out)])
     capsys.readouterr()  # drop the measured run's output
 
-    summary = ByBenchmarkMetricSummary() & GeomeanComparisonSummary(
-        axis="sleep"
-    ).on_metrics("elapsed")
+    summary = ByBenchmarkMetricSummary() & ComparisonSummary(
+        ["elapsed"], compare_axes=["sleep"], group_by_benchmark=False
+    )
     bench_app(summary=summary).add(s).run_cli(["show", str(out)])
-    # The configured GeomeanComparisonSummary rendered the saved report.
+    # The configured ComparisonSummary rendered the saved report.
     assert "Comparison - sleep" in capsys.readouterr().out
 
 
@@ -452,10 +452,10 @@ def test_bench_surfaces_failure_diagnostics():
 def test_bench_two_commands_prints_summary_ranking():
     r = _run("run", "--no-progress", "--runs", "3", "sleep 0.01", "sleep 0.05")
     assert r.returncode == 0, r.stderr
-    assert "Comparison - run" in r.stdout
+    assert "Comparison - command - run/run" in r.stdout
     assert "× better than" in r.stdout
     # The fastest (sleep 0.01) is the subject, listed before sleep 0.05.
-    ranking = r.stdout.split("Comparison - run")[1]
+    ranking = r.stdout.split("Comparison - command - run/run")[1]
     assert ranking.index("sleep 0.01") < ranking.index("sleep 0.05")
 
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 from bench import (
     ByBenchmarkMetricSummary,
     ComparisonSummary,
-    GeomeanComparisonSummary,
     Time,
     bench,
     bench_app,
@@ -34,7 +33,9 @@ if __name__ == "__main__":
         summary=(
             ByBenchmarkMetricSummary()
             & ComparisonSummary()
-            & GeomeanComparisonSummary(axis="vm").on_metrics("elapsed")
+            & ComparisonSummary(
+                compare_axes=["vm"], group_by_benchmark=False
+            ).on_metrics("elapsed")
         )
     ).add(s).main()
 

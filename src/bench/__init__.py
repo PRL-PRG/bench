@@ -80,11 +80,6 @@ from bench.core.metric import (
     stderr_metric_source,
     stdout_metric_source,
 )
-from bench.core.outlier import (
-    ModifiedZScore,
-    NoDetection,
-    OutlierDetection,
-)
 from bench.core.policy import (
     CoefficientOfVariation,
     FixedRuns,
@@ -157,28 +152,14 @@ from bench.runner import (
     SequentialRunner,
 )
 from bench.summary import (
-    MEAN_HEADER_LONG,
-    MEAN_HEADER_SHORT,
-    MIN_MAX_HEADER,
     ByBenchmarkMetricSummary,
     ByMetricSummary,
     ComparisonSummary,
     CompositeSummary,
     DefaultSummary,
-    GeomeanComparisonSummary,
     MetricFilterSummary,
     SuiteFilterSummary,
     Summary,
-    bench_label,
-    counts_cell,
-    format_by_benchmark_metric,
-    format_by_metric,
-    format_comparison,
-    format_failures,
-    mean_cells,
-    mean_cells_raw,
-    range_runs_cells,
-    stat_line,
 )
 
 __all__ = [
@@ -242,10 +223,6 @@ __all__ = [
     "stderr_metric_source",
     "as_metric_source",
     "IterationMetric",
-    # bench.core.outlier
-    "OutlierDetection",
-    "NoDetection",
-    "ModifiedZScore",
     # bench.core.policy
     "StoppingPolicy",
     "PolicyState",
@@ -326,20 +303,6 @@ __all__ = [
     "SuiteFilterSummary",
     "ByBenchmarkMetricSummary",
     "ComparisonSummary",
-    "GeomeanComparisonSummary",
     "ByMetricSummary",
     "DefaultSummary",
-    "bench_label",
-    "stat_line",
-    "MEAN_HEADER_LONG",
-    "MEAN_HEADER_SHORT",
-    "MIN_MAX_HEADER",
-    "mean_cells",
-    "mean_cells_raw",
-    "counts_cell",
-    "range_runs_cells",
-    "format_by_benchmark_metric",
-    "format_comparison",
-    "format_by_metric",
-    "format_failures",
 ]

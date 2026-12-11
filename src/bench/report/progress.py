@@ -21,14 +21,26 @@ from rich.progress import (
 )
 from rich.text import Text
 
+from bench.console.styling import Styling
 from bench.console.theme import console
+from bench.core.stats.base import (
+    benchmark_counts,
+    scale_unit,
+    to_stat,
+)
 from bench.model.benchmark import (
     Benchmark,
     format_benchmark,
     format_identifier,
 )
 from bench.model.results import Execution, Report
+from bench.model.views import benchmark_view
 from bench.report.base import Reporter
+from bench.summary import (
+    counts_cell,
+    mean_cells,
+    range_runs_cells,
+)
 
 
 @dataclasses.dataclass(slots=True)
@@ -112,7 +124,11 @@ class ProgressReporter(Reporter):
 
     _tui: _TUI | None
 
-    def __init__(self, target_console: Console = console) -> None:
+    _summary_line_metric: str
+
+    def __init__(
+        self, summary_line_metric: str = "elapsed", target_console: Console = console
+    ) -> None:
         self._console = target_console
 
         self._lock = threading.Lock()
@@ -125,6 +141,8 @@ class ProgressReporter(Reporter):
             self._tui = _TUI(self._console)
         else:
             self._tui = None
+
+        self._summary_line_metric = summary_line_metric
 
     def start(self, plan: list[Benchmark]) -> None:
         if self._tui is None:
@@ -203,17 +221,27 @@ class ProgressReporter(Reporter):
         if self._tui is not None:
             self._tui.live.stop()
 
-    @staticmethod
-    def _summary_line(name: str, executions: list[Execution]) -> str:
-        from bench.core.stats import summarize
-        from bench.summary import stat_line
-
-        stats = summarize(Report(executions=list(executions)))
-        elapsed = [s for s in stats if s.metric_key.metric == "elapsed"]
+    def _summary_line(self, name: str, executions: list[Execution]) -> str:
         head = f"[bench.label]Finished:[/] {markup_escape(name)}"
-        if not elapsed:
-            return f"{head}"
-        return f"{head}: {stat_line(stats, elapsed[0])}"
+
+        view = benchmark_view(executions)
+        samples = view.get_samples().filter(
+            lambda s: s.sample.metric == self._summary_line_metric
+        )
+        if not samples:
+            return head
+
+        stat = to_stat(samples)
+        counts = benchmark_counts(view.executions)
+
+        scale = scale_unit(stat.mean, samples[0].sample.unit)
+        line = Styling.RICH.collapse_cells(
+            *mean_cells(stat, scale),
+            *range_runs_cells(stat, scale),
+            counts_cell(counts),
+        )
+
+        return f"{head}\n{self._summary_line_metric}: {line}"
 
     def _print_plain(self, ex: Execution) -> None:
         total_str = str(self._local.total) if self._local.total is not None else "?"

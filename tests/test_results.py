@@ -20,7 +20,7 @@ def _smp(
 
 
 def _it(*samples: Sample, warmup: bool = False) -> Iteration:
-    return Iteration(samples=list(samples), warmup=warmup)
+    return Iteration(samples=samples, stats={"warmup": warmup})
 
 
 def _var(**dims: str) -> Variant:

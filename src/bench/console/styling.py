@@ -101,5 +101,7 @@ def indented(inner: RenderableType) -> Padding:
     return Padding(inner, (0, 0, 0, INDENT), expand=False)
 
 
-def num(x: float, p: int = 2) -> str:
+def num(x: float, p: int | None = 2) -> str:
+    if p is None:
+        return f"{x:f}"
     return f"{x:.{p}f}"

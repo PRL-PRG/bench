@@ -13,8 +13,8 @@ from bench.model.invocation import (
 
 if TYPE_CHECKING:
     from bench.core.metric import Metric
-    from bench.core.outlier import OutlierDetection
     from bench.core.policy import StoppingPolicy
+    from bench.core.stats import BenchmarkStatistic, ExecutionStatistic
     from bench.runner import Controller
 
 # Takes the resolved `Benchmark`, not a `Context`: a label names what actually
@@ -35,7 +35,8 @@ class Benchmark:
     success: SuccessFn
     warmup: StoppingPolicy
     runs: StoppingPolicy
-    outlier_detection: OutlierDetection
+    benchmark_statistics: Sequence[BenchmarkStatistic]
+    execution_statistics: Sequence[ExecutionStatistic]
     cooldown: float
     controller: Controller
     hooks: Sequence[Hook]
@@ -82,7 +83,7 @@ class Variant:
 
         raise KeyError(dim)
 
-    def get(self, dim: str, default: str | None = None) -> str | None:
+    def get[T: str | None](self, dim: str, default: T = None) -> str | T:
         for k, v in self.pairs:
             if k == dim:
                 return v
@@ -106,6 +107,21 @@ class Variant:
                 return True
 
         return False
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkId:
+    """An identifier of a benchmark"""
+
+    suite: str
+    benchmark: str
+    variant: Variant = Variant()
+    variant_label: str = ""
+
+    def residual(self, axes: tuple[str, ...]) -> Variant:
+        """The variant with `axes` projected out - what is folded over when an axis
+        is compared."""
+        return Variant(tuple((k, v) for k, v in self.variant if k not in axes))
 
 
 # ---------------------------------------------------------------------------

@@ -1,81 +1,26 @@
-"""Report -> Statistics: `summarize` reduces a report to one `Stat` per
-benchmark variant and metric, which the `compute_*` views query."""
+"""Shared models and building blocks of the analysis layer: which samples were
+measured, the per-variant run counters, and samples reduced to `Stat`s."""
 
 from __future__ import annotations
 
-import math
+import dataclasses
 import statistics
-from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Literal, NamedTuple
 
-from bench.model.benchmark import Variant, format_variant_pairs
-from bench.model.results import Direction, Report, Sample
-
-# ---------------------------------------------------------------------------
-# Stat helper models
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class MetricKey:
-    """What was measured, and in what unit."""
-
-    metric: str
-    unit: str
-    direction: Direction
-
-
-@dataclass(frozen=True, slots=True)
-class BenchKey:
-    """Which benchmark, of which suite."""
-
-    suite: str
-    benchmark: str
-
-
-@dataclass(frozen=True, slots=True)
-class BenchmarkId:
-    """Which benchmark variant a `Stat` belongs to."""
-
-    suite: str
-    benchmark: str
-    variant: Variant = Variant()
-    variant_label: str = ""
-
-    @property
-    def bench(self) -> BenchKey:
-        return BenchKey(self.suite, self.benchmark)
-
-    def residual(self, axes: tuple[str, ...]) -> Variant:
-        """The variant with `axes` projected out - what is folded over when an axis
-        is compared."""
-        return Variant(tuple((k, v) for k, v in self.variant if k not in axes))
-
+from bench.model.benchmark import BenchmarkId, Variant, format_variant_pairs
+from bench.model.results import Report
+from bench.model.views import ExecutionView, ReportView, SampleVector, SampleView
 
 # ---------------------------------------------------------------------------
 # Stat
 # ---------------------------------------------------------------------------
-type StatType = Literal["iteration", "process"]
 
 
 @dataclass(frozen=True)
 class Stat:
-    """The samples of one (benchmark variant, metric, source), reduced from a
-    Report. Iteration and whole-process samples of the same metric are separate
-    `Stat`s, told apart by `type`.
-
-    How many runs produced them is the variant's, not this row's - see
-    `Statistics.counts`. Outliers are counted but kept in `values`.
-    """
-
-    id: BenchmarkId
-    metric_key: MetricKey
-    type: StatType
-
     values: list[float]
-    outliers: int = 0
 
     @cached_property
     def n(self) -> int:
@@ -84,10 +29,6 @@ class Stat:
     @cached_property
     def mean(self) -> float:
         return statistics.mean(self.values)
-
-    @cached_property
-    def median(self) -> float:
-        return statistics.median(self.values)
 
     @cached_property
     def stdev(self) -> float:
@@ -103,183 +44,97 @@ class Stat:
         return max(self.values)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Counts:
     """How many runs a variant contributed."""
 
     runs: int = 0
+    iterations: int = 0
     failures: int = 0
     warmups: int = 0
+    outliers: int = 0
+
+    def __add__(self, other: Counts) -> Counts:
+        return Counts(
+            runs=self.runs + other.runs,
+            iterations=self.iterations + other.iterations,
+            failures=self.failures + other.failures,
+            warmups=self.warmups + other.warmups,
+            outliers=self.outliers + other.outliers,
+        )
 
 
-@dataclass(frozen=True, slots=True)
-class Statistics:
-    """A whole report reduced to `Stat`s, in the report's execution order.
+# ---------------------------------------------------------------------------
+# Common filters
+# ---------------------------------------------------------------------------
 
-    `group_by` results carry no `counts`; read those from the original.
-    """
 
-    stats: Sequence[Stat] = field(default_factory=list[Stat])
-    counts: Mapping[BenchmarkId, Counts] = field(
-        default_factory=dict[BenchmarkId, Counts]
+def is_outlier(s: SampleView) -> bool:
+    return s.sample.extra.get("outlier", False)
+
+
+def is_warmup(ex: ExecutionView) -> bool:
+    """Flagged as warmup itself, or every one of its iterations is."""
+    if ex.stats.get("warmup", False):
+        return True
+    return bool(ex.iterations) and all(
+        it.stats.get("warmup", False) for it in ex.iterations
     )
 
-    def __iter__(self) -> Iterator[Stat]:
-        return (self.stats).__iter__()
 
-    def __len__(self) -> int:
-        return self.stats.__len__()
-
-    def __bool__(self) -> bool:
-        return bool(self.stats)
-
-    # TODO: try to remove
-    @property
-    def first(self) -> Stat:
-        return self.stats[0]
-
-    def group_by[K: Hashable](self, key: Callable[[Stat], K]) -> dict[K, Statistics]:
-        out: dict[K, list[Stat]] = {}
-        for s in self.stats:
-            out.setdefault(key(s), []).append(s)
-        return {k: Statistics(v) for k, v in out.items()}
-
-    def by_benchmark(self) -> dict[BenchKey, Statistics]:
-        return self.group_by(lambda s: s.id.bench)
-
-    def by_metric(self) -> dict[MetricKey, Statistics]:
-        return self.group_by(lambda s: s.metric_key)
+def measured(view: ReportView) -> ReportView:
+    """`view` without failed or warmup executions, and without warmup samples."""
+    executions = [
+        ex
+        for ex in view.executions
+        if not ex.execution.is_failure() and not is_warmup(ex)
+    ]
+    return dataclasses.replace(view, executions=executions).filter(
+        lambda s: not s.sample.extra.get("warmup", False)
+    )
 
 
 # ---------------------------------------------------------------------------
-# Construct the Stat
+# Views -> Stat
 # ---------------------------------------------------------------------------
 
 
-@dataclass(slots=True)
-class _Acc:
-    """Mutable accumulator for one benchmark variant while walking the executions."""
-
-    runs: int = 0
-    warmup_runs: int = 0
-    failures: int = 0
+def to_stat(samples: SampleVector) -> Stat:
+    return Stat(list(samples.values()))
 
 
-def summarize(report: Report) -> Statistics:
-    """Reduce a Report to per-(variant, metric, source) `Statistics`.
+def benchmark_counts(exs: Sequence[ExecutionView]) -> Counts:
+    return Counts(
+        runs=len(exs),
+        iterations=sum(len(ex.iterations) for ex in exs),
+        failures=sum(1 for e in exs if e.execution.is_failure()),
+        warmups=sum(1 for e in exs if not e.execution.is_failure() and is_warmup(e)),
+        outliers=sum(
+            1
+            for ex in exs
+            if not ex.execution.is_failure()
+            for s in ex
+            if is_outlier(s)
+        ),
+    )
 
-    One run is one execution. Iteration and whole-process samples both feed the
-    stats, as separate rows. A warmup execution - one whose every iteration was
-    flagged - contributes no values at all, and neither does a failed one; both
-    still count towards the variant's runs (`Statistics.counts`), and a variant
-    that only ever failed yields no rows here.
-    """
-    values: dict[tuple[BenchmarkId, MetricKey, StatType], list[float]] = {}
-    outliers: dict[tuple[BenchmarkId, MetricKey, StatType], int] = {}
-    accs: dict[BenchmarkId, _Acc] = {}
 
-    def add(id: BenchmarkId, stat_type: StatType, s: Sample) -> None:
-        k = (id, MetricKey(s.metric, s.unit, s.direction), stat_type)
+def per_benchmark_counts(view: ReportView) -> dict[BenchmarkId, Counts]:
+    """Run counters per benchmark variant. Every execution is a run; failed and
+    warmup ones are additionally counted as such (a failure is never a warmup)."""
+    grouped: dict[BenchmarkId, list[ExecutionView]] = {}
 
-        values.setdefault(k, []).append(s.value)
-        outliers.setdefault(k, 0)
-        if s.extra.get("outlier", False):
-            outliers[k] += 1
-
-    for ex in report.executions:
+    for ex in view.executions:
+        e = ex.execution
         id = BenchmarkId(
-            ex.suite,
-            ex.benchmark,
-            ex.variant,
-            ex.variant_label or format_variant_pairs(ex.variant),
+            e.suite,
+            e.benchmark,
+            e.variant,
+            e.variant_label or format_variant_pairs(e.variant),
         )
-        acc = accs.setdefault(id, _Acc())
-        acc.runs += 1
+        grouped.setdefault(id, []).append(ex)
 
-        if ex.is_failure():
-            acc.failures += 1
-            continue
-
-        measured = False
-        for it in ex.iterations:
-            if not it.warmup:
-                measured = True
-                for s in it.samples:
-                    add(id, "iteration", s)
-
-        # An execution whose every iteration is warmup is a warmup run, so its
-        # whole-process samples are dropped too.
-        # FIXME: sync when (if ?) iteration/execution warmup split lands
-        if ex.iterations and not measured:
-            acc.warmup_runs += 1
-        else:
-            for s in ex.process_samples:
-                add(id, "process", s)
-
-    return Statistics(
-        [
-            Stat(
-                id=id,
-                metric_key=mk,
-                type=typ,
-                values=values,
-                outliers=outliers[(id, mk, typ)],
-            )
-            for (id, mk, typ), values in values.items()
-        ],
-        {
-            id: Counts(runs=a.runs, failures=a.failures, warmups=a.warmup_runs)
-            for id, a in accs.items()
-        },
-    )
-
-
-# ---------------------------------------------------------------------------
-# Ratio / geomean math
-# ---------------------------------------------------------------------------
-
-
-class Ratio(NamedTuple):
-    display: float
-    sigma: float
-
-
-def ratio(ref: Stat, other: Stat) -> Ratio | None:
-    """`(display, sigma)` comparing `other` against `ref` by their medians, where
-    `display > 1` means `other` performs better. `None` when either side lacks a
-    direction or has a zero/NaN median."""
-
-    if ref.metric_key != other.metric_key:
-        raise ValueError(
-            f"Ratio between uncomparable metrics: {ref.metric_key} and {other.metric_key}"
-        )
-
-    dir = ref.metric_key.direction
-    if dir == "uncomparable":
-        return None
-
-    rc, oc = ref.median, other.median
-    if rc == 0 or oc == 0 or math.isnan(rc) or math.isnan(oc):
-        return None
-
-    display = (rc / oc) if dir == "lower better" else (oc / rc)
-
-    rel_sq = 0.0
-    if ref.stdev > 0:
-        rel_sq += (ref.stdev / rc) ** 2
-    if other.stdev > 0:
-        rel_sq += (other.stdev / oc) ** 2
-    return Ratio(display, display * math.sqrt(rel_sq))
-
-
-def geomean_ratio(ratios: list[Ratio]) -> Ratio:
-    """Geomean of `(display, sigma)` ratios, with propagated absolute sigma."""
-    if not ratios:
-        return Ratio(1.0, 0.0)
-
-    geo = statistics.geometric_mean(r.display for r in ratios)
-    rel = [s / d for d, s in ratios]
-    return Ratio(geo, geo * math.sqrt(sum(e * e for e in rel)) / len(ratios))
+    return {k: benchmark_counts(exs) for k, exs in grouped.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +142,7 @@ def geomean_ratio(ratios: list[Ratio]) -> Ratio:
 # ---------------------------------------------------------------------------
 
 
+# TODO: Refactor
 @dataclass(frozen=True, slots=True)
 class Scale:
     """A display multiplier and the unit it converts to."""
@@ -329,7 +185,7 @@ def scale_unit(value: float, unit: str) -> Scale:
 def merge_reports(named: list[tuple[str, Report]], axis: str = "compare") -> Report:
     """Fold `(name, Report)` pairs into one Report, tagging every execution with
     an extra `axis` dimension set to the report's name, so comparing files is just
-    summarizing over that synthetic axis.
+    comparing over that synthetic axis.
 
     The tag goes first, so the file reads as the outermost dimension."""
     merged = Report()
@@ -343,25 +199,3 @@ def merge_reports(named: list[tuple[str, Report]], axis: str = "compare") -> Rep
             )
             merged.add(replace(execution, variant=variant, variant_label=label))
     return merged
-
-
-# ---------------------------------------------------------------------------
-# Models
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Delta:
-    """An oriented ratio: `magnitude` always reads >= 1, `better` says which side
-    of the comparison it favours."""
-
-    magnitude: float
-    sigma: float
-    better: bool
-
-    @staticmethod
-    def of(display: float, sigma: float) -> Delta:
-        if display >= 1:
-            return Delta(display, sigma, True)
-
-        return Delta(1.0 / display, sigma / (display**2), False)

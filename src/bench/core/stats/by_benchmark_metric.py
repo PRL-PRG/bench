@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from bench.core.stats.base import (
-    BenchKey,
     Counts,
     Scale,
     Stat,
-    Statistics,
+    measured,
+    per_benchmark_counts,
     scale_unit,
+    to_stat,
 )
+from bench.model.benchmark import Variant
+from bench.model.results import Report
+from bench.model.views import report_view
 
 
 @dataclass(frozen=True, slots=True)
 class ByBenchmarkMetricVariant:
     """One variant of the block's benchmark, with that variant's counters."""
 
-    label: str
+    variant: Variant
     stat: Stat
     counts: Counts
 
@@ -28,57 +32,52 @@ class ByBenchmarkMetricVariant:
 class ByBenchmarkMetricBlock:
     """One benchmark's variants for one metric."""
 
-    bench: BenchKey
+    suite: str
+    benchmark: str
+
     metric: str
     unit: str
-    rows: list[ByBenchmarkMetricVariant]
-    outliers: int
 
-    @property
+    rows: list[ByBenchmarkMetricVariant]
+
     def scale(self) -> Scale:
         return scale_unit(
             statistics.mean(map(lambda r: r.stat.mean, self.rows)) if self.rows else 0,
             self.unit,
         )
 
-    @property
-    def has_labels(self) -> bool:
-        return any(r.label for r in self.rows)
-
-    @property
-    def has_range(self) -> bool:
-        """A single sample has no spread, so with none of the rows holding two the
-        `± σ` and `min … max` columns have nothing to show."""
-        return any(r.stat.n >= 2 for r in self.rows)
-
 
 @dataclass(frozen=True, slots=True)
 class ByBenchmarkMetricStats:
-    blocks: list[ByBenchmarkMetricBlock] = field(
-        default_factory=list[ByBenchmarkMetricBlock]
-    )
+    blocks: list[ByBenchmarkMetricBlock]
 
 
-def compute_by_benchmark_metric(stats: Statistics) -> ByBenchmarkMetricStats:
+def compute_by_benchmark_metric(report: Report) -> ByBenchmarkMetricStats:
     """The absolute numbers, one block per (benchmark, metric)."""
+    view = report_view(report)
+    cnt = per_benchmark_counts(view)
 
-    def variant(s: Stat) -> ByBenchmarkMetricVariant:
-        # The counters are the variant's, so they come from the Statistics the
-        # view was handed rather than from the Stat.
-        return ByBenchmarkMetricVariant(
-            s.id.variant_label, s, stats.counts.get(s.id, Counts())
-        )
+    all_samples = measured(view).get_samples()
 
-    blocks: list[ByBenchmarkMetricBlock] = []
-    for bench, grp in stats.by_benchmark().items():
-        for mk, rows in grp.by_metric().items():
-            blocks.append(
-                ByBenchmarkMetricBlock(
-                    bench=bench,
-                    metric=mk.metric,
-                    unit=mk.unit,
-                    rows=[variant(s) for s in rows],
-                    outliers=sum(s.outliers for s in rows),
-                )
+    return ByBenchmarkMetricStats(
+        [
+            ByBenchmarkMetricBlock(
+                suite=suite,
+                benchmark=bench,
+                metric=metric,
+                unit=unit,
+                rows=[
+                    ByBenchmarkMetricVariant(id.variant, to_stat(s), cnt[id])
+                    for id, s in samples.group_by(lambda s: s.benchmark_id).items()
+                ],
             )
-    return ByBenchmarkMetricStats(blocks)
+            for (suite, bench, metric, unit), samples in all_samples.group_by(
+                lambda s: (
+                    s.benchmark_id.suite,
+                    s.benchmark_id.benchmark,
+                    s.sample.metric,
+                    s.sample.unit,
+                )
+            ).items()
+        ]
+    )
